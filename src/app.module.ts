@@ -1,0 +1,36 @@
+import {
+  MiddlewareConsumer,
+  Module,
+  RequestMethod,
+  NestModule,
+} from '@nestjs/common';
+import { AppController } from './app.controller';
+import { AppService } from './app.service';
+import { ConfigModule, LoggerModule } from '@app/common';
+import {
+  RawBodyMiddleware,
+  RawBodyMiddlewareOptions,
+} from './middlewares/raw-body.middleware';
+
+@Module({
+  imports: [ConfigModule, LoggerModule],
+  controllers: [AppController],
+  providers: [
+    AppService,
+    {
+      provide: 'RAW_BODY_MIDDLEWARE_OPTIONS',
+      useValue: {
+        limit: '20mb',
+        rawBodyUrls: ['/webhook/stripe'],
+      } as RawBodyMiddlewareOptions,
+    },
+    RawBodyMiddleware,
+  ],
+})
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer
+      .apply(RawBodyMiddleware)
+      .forRoutes({ path: '/webhook/stripe', method: RequestMethod.POST });
+  }
+}
