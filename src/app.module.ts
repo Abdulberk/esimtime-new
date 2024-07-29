@@ -11,9 +11,11 @@ import {
   RawBodyMiddleware,
   RawBodyMiddlewareOptions,
 } from './middlewares/raw-body.middleware';
+import { AuthService } from './auth/auth.service';
+import { AuthModule } from './auth/auth.module';
 
 @Module({
-  imports: [ConfigModule, LoggerModule],
+  imports: [ConfigModule, LoggerModule, AuthModule],
   controllers: [AppController],
   providers: [
     AppService,
@@ -25,6 +27,7 @@ import {
       } as RawBodyMiddlewareOptions,
     },
     RawBodyMiddleware,
+    AuthService,
   ],
 })
 export class AppModule implements NestModule {
@@ -34,3 +37,5 @@ export class AppModule implements NestModule {
       .forRoutes({ path: '/webhook/stripe', method: RequestMethod.POST });
   }
 }
+
+
