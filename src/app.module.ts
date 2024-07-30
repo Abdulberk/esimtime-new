@@ -13,9 +13,13 @@ import {
 } from './middlewares/raw-body.middleware';
 import { AuthService } from './auth/auth.service';
 import { AuthModule } from './auth/auth.module';
+import { UserController } from './user/user.controller';
+import { UserService } from './user/user.service';
+import { UserModule } from './user/user.module';
+import { DatabaseModule } from './database/database.module';
 
 @Module({
-  imports: [ConfigModule, LoggerModule, AuthModule],
+  imports: [ConfigModule, LoggerModule, AuthModule, UserModule, DatabaseModule],
   controllers: [AppController],
   providers: [
     AppService,
@@ -27,7 +31,6 @@ import { AuthModule } from './auth/auth.module';
       } as RawBodyMiddlewareOptions,
     },
     RawBodyMiddleware,
-    AuthService,
   ],
 })
 export class AppModule implements NestModule {
@@ -37,5 +40,3 @@ export class AppModule implements NestModule {
       .forRoutes({ path: '/webhook/stripe', method: RequestMethod.POST });
   }
 }
-
-
