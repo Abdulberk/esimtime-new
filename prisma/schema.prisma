@@ -17,19 +17,53 @@ model User {
   phone     String?
   password  String
   role      Role      @default(USER)
+  esims     Esim[]
+  plans     Plan[]
+  balance   AccountBalance?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
-  balance   AccountBalance?
 
   @@index([email])
 }
 
+model Esim {
+  id        Int       @id @default(autoincrement())
+  iccid     String    @unique
+  uid       String    @unique
+  status    EsimStatus
+  userId    Int?
+  user      User?     @relation(fields: [userId], references: [id])
+  plan      Plan?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 
-enum Role {
-  USER
-  ADMIN
-  DISTRIBUTOR
+   @@index([iccid])
 }
+model Plan {
+  id            String    @id @default(cuid())
+  userId        Int
+  user          User      @relation(fields: [userId], references: [id])
+  esimId        Int       @unique
+  esim          Esim      @relation(fields: [esimId], references: [id]) 
+  planTypeId    String    
+  planType      PlanType  @relation(fields: [planTypeId], references: [id])
+  status        PlanStatus
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model PlanType {
+  id            String     @id @default(cuid())
+  name          String
+  dataQuotaMb   Int
+  validityDays  Int
+  countries     String[]
+  policyId      Int
+  plans         Plan[]
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+}
+
 
 model AccountBalance {
   id        Int       @id @default(autoincrement())
@@ -38,4 +72,26 @@ model AccountBalance {
   balance   Float     @default(0.0)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
+}
+
+enum Role {
+  ADMIN
+  USER
+  DISTRIBUTOR
+}
+
+enum EsimStatus {
+  RELEASED
+  ACTIVE
+  DISABLED
+  ENABLED
+  DOWNLOADED
+  INSTALLED
+  ERROR
+}
+
+enum PlanStatus {
+  ACTIVE
+  INACTIVE
+  EXPIRED
 }
