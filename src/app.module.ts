@@ -17,9 +17,17 @@ import { UserController } from './user/user.controller';
 import { UserService } from './user/user.service';
 import { UserModule } from './user/user.module';
 import { DatabaseModule } from './database/database.module';
+import { PlansModule } from './plans/plans.module';
 
 @Module({
-  imports: [ConfigModule, LoggerModule, AuthModule, UserModule, DatabaseModule],
+  imports: [
+    ConfigModule,
+    LoggerModule,
+    AuthModule,
+    UserModule,
+    DatabaseModule,
+    PlansModule,
+  ],
   controllers: [AppController],
   providers: [
     AppService,
