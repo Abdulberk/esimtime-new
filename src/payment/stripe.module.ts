@@ -1,0 +1,33 @@
+import { Module, DynamicModule } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { StripeService } from './stripe.service';
+import {
+  ConfigurableModuleClass,
+  MODULE_OPTIONS_TOKEN,
+} from './interfaces/stripe.module-definition';
+import { StripeController } from './stripe.controller';
+
+@Module({})
+export class StripeModule extends ConfigurableModuleClass {
+  static forRootAsync(): DynamicModule {
+    return {
+      module: StripeModule,
+      imports: [ConfigModule],
+      providers: [
+        {
+          provide: MODULE_OPTIONS_TOKEN,
+          useFactory: async (configService: ConfigService) => ({
+            apiKey: configService.get<string>('STRIPE_SECRET_KEY'),
+            options: {
+              apiVersion: '2024-06-20',
+            },
+          }),
+          inject: [ConfigService],
+        },
+        StripeService,
+      ],
+      controllers: [StripeController],
+      exports: [StripeService],
+    };
+  }
+}

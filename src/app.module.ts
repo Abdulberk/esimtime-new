@@ -11,13 +11,12 @@ import {
   RawBodyMiddleware,
   RawBodyMiddlewareOptions,
 } from './middlewares/raw-body.middleware';
-import { AuthService } from './auth/auth.service';
 import { AuthModule } from './auth/auth.module';
-import { UserController } from './user/user.controller';
-import { UserService } from './user/user.service';
 import { UserModule } from './user/user.module';
 import { DatabaseModule } from './database/database.module';
 import { PlansModule } from './plans/plans.module';
+import { WebhookModule } from './webhook/webhook.module';
+import { StripeModule } from './payment/stripe.module';
 
 @Module({
   imports: [
@@ -27,6 +26,8 @@ import { PlansModule } from './plans/plans.module';
     UserModule,
     DatabaseModule,
     PlansModule,
+    WebhookModule,
+    StripeModule,
   ],
   controllers: [AppController],
   providers: [

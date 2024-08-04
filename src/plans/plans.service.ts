@@ -34,7 +34,6 @@ export class PlansService {
       );
     }
 
-
     let planTypeData;
     try {
       const planTypeResponse = await axios.get(
@@ -80,13 +79,133 @@ export class PlansService {
         `Plan Type doğrulanamadı: ${error.response?.data?.message || error.message}`,
         HttpStatus.BAD_REQUEST,
       );
-    
-   
+    }
+
+    let esim;
+    if (createEsim) {
+      const esimResponse = await axios.post(
+        'https://api.maya.net/connectivity/v1/esim',
+        {
+          region: esimDetails.region,
+          tag: esimDetails.tag,
+        },
+        {
+          headers: {
+            Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+
+      if (esimResponse.status !== 201) {
+        throw new HttpException(
+          `eSIM oluşturulamadı: ${esimResponse.data.message}`,
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
+      const esimData = esimResponse.data;
+
+      esim = await this.databaseService.client.esim.create({
+        data: {
+          iccid: esimData.esim.iccid,
+          uid: esimData.esim.uid,
+          status: 'RELEASED',
+          user: { connect: { id: userId } },
+        },
+      });
+    } else if (existingEsimIccid) {
+      esim = await this.databaseService.client.esim.findUnique({
+        where: { iccid: existingEsimIccid },
+        include: { user: true },
+        cacheStrategy: { ttl: 60 },
+      });
+
+      if (!esim) {
+        throw new HttpException(
+          'Belirtilen ICCID değerine sahip mevcut eSIM bulunamadı.',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+    } else {
+      throw new HttpException(
+        'eSIM oluşturulması veya mevcut eSIM sağlanması gerekiyor.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    //create new plan
+
+    try {
+      const planResponse = await axios.post(
+        `https://api.maya.net/connectivity/v1/esim/${esim.iccid}/plan/${planTypeId}`,
+        {},
+        {
+          headers: {
+            Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+
+      if (planResponse.status !== 201) {
+        throw new HttpException(
+          `Plan eklenemedi: ${planResponse.data.message}`,
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
+      const plan = await this.databaseService.client.plan.create({
+        data: {
+          user: { connect: { id: userId } },
+          esim: { connect: { id: esim.id } },
+          planType: { connect: { id: planTypeId } },
+          status: 'ACTIVE',
+        },
+      });
+
+      const updatedUser = await this.databaseService.client.user.update({
+        where: { id: userId },
+        data: { balance: { update: { balance: { decrement: amount } } } },
+        include: { balance: true },
+      });
+
+      const updateEsimResponse = await axios.patch(
+        `https://api.maya.net/connectivity/v1/esim/${esim.iccid}`,
+        {
+          network_status: 'enabled',
+        },
+        {
+          headers: {
+            Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+
+      if (updateEsimResponse.status !== 200) {
+        throw new HttpException(
+          `eSIM durumu güncellenemedi: ${updateEsimResponse.data.message}`,
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
+      return {
+        planId: plan.id,
+        userId: plan.userId,
+        esimId: plan.esimId,
+        planTypeId: plan.planTypeId,
+        status: plan.status,
+        balance: updatedUser.balance?.balance,
+        message: 'Plan successfully purchased and eSIM created.',
+      };
+    } catch (error) {
+      throw new HttpException(
+        `Plan eklenemedi: ${error.response?.data?.message || error.message}`,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
   }
-
-
-
-}
 
   async getAccountBalance(userId: number): Promise<number> {
     const user = await this.databaseService.client.user.findUnique({
