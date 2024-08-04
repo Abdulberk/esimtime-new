@@ -17,6 +17,7 @@ import { DatabaseModule } from './database/database.module';
 import { PlansModule } from './plans/plans.module';
 import { WebhookModule } from './webhook/webhook.module';
 import { StripeModule } from './payment/stripe.module';
+import { ProductModule } from './product/product.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { StripeModule } from './payment/stripe.module';
     PlansModule,
     WebhookModule,
     StripeModule,
+    ProductModule,
   ],
   controllers: [AppController],
   providers: [
