@@ -32,8 +32,9 @@ export class PlansController {
     }
   }
 
-  @UseGuards(JwtAuthGuard)
+ 
   @Get('balance')
+  @UseGuards(JwtAuthGuard)
   async getAccountBalance(@Req() req: Request) {
     const userId = req.user.sub;
     const balance = await this.plansService.getAccountBalance(userId);

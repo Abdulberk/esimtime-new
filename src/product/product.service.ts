@@ -81,3 +81,4 @@ export class ProductService {
     return await this.databaseService.client.productTemplate.findMany();
   }
 }
+

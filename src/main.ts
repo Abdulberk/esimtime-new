@@ -2,8 +2,30 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'path';
-import { ValidationPipe } from '@nestjs/common';
+import { RawBodyRequest, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Request, Response } from 'express';
+import * as express from 'express';
+
+
+export interface RawBodyMiddlewareOptions {
+  limit: string;
+  rawBodyUrls: string[];
+}
+
+export function rawBodyMiddleware(options: RawBodyMiddlewareOptions): unknown {
+  const rawBodyUrls = new Set(options.rawBodyUrls);
+
+  return express.json({
+    ...options,
+    verify: (request: RawBodyRequest<Request>, _: Response, buffer: Buffer) => {
+      if (rawBodyUrls.has(request.url) && Buffer.isBuffer(buffer)) {
+        request.rawBody = Buffer.from(buffer);
+      }
+      return true;
+    },
+  });
+}
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -14,6 +36,12 @@ async function bootstrap() {
   app.setBaseViewsDir(join(__dirname, '..', 'views'));
   app.setViewEngine('ejs');
 
+  app.use(
+    rawBodyMiddleware({
+      limit: '20mb',
+      rawBodyUrls: ['/webhook/stripe'],
+    }),
+  );
   app.enableCors();
 
   app.useGlobalPipes(
@@ -28,3 +56,4 @@ async function bootstrap() {
   await app.listen(port);
 }
 bootstrap();
+

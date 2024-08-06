@@ -211,9 +211,9 @@ export class PlansService {
     const user = await this.databaseService.client.user.findUnique({
       where: { id: userId },
       select: { balance: true },
-      cacheStrategy: { ttl: 60 },
     });
 
+    console.log(user)
     if (!user || !user.balance) {
       throw new HttpException(
         'User or balance not found',

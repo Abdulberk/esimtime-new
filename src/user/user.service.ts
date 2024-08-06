@@ -28,7 +28,13 @@ export class UserService {
         data: {
           ...createUserDto,
           password: hashedPassword,
+          balance: {
+            create: {
+              balance: 0,
+            },
+          },
         },
+        include: { balance: true },
       });
 
       return newUser;
