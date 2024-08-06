@@ -45,5 +45,5 @@ export class CreateProductTemplateDTO {
 
   @IsBoolean()
   @IsOptional()
-  inShowCase: boolean;
+  inShowcase: boolean;
 }

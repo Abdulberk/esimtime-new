@@ -115,15 +115,43 @@ export class PlansService {
         },
       });
     } else if (existingEsimIccid) {
-      esim = await this.databaseService.client.esim.findUnique({
-        where: { iccid: existingEsimIccid },
-        include: { user: true },
-        cacheStrategy: { ttl: 60 },
-      });
+      try {
+        const esimResponse = await axios.get(
+          `https://api.maya.net/connectivity/v1/esim/${existingEsimIccid}`,
+          {
+            headers: {
+              Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+              'Content-Type': 'application/json',
+            },
+          },
+        );
 
-      if (!esim) {
+        if (esimResponse.status !== 200) {
+          throw new HttpException(
+            `eSIM doğrulanamadı: ${esimResponse.data.message}`,
+            HttpStatus.BAD_REQUEST,
+          );
+        }
+
+        const esimData = esimResponse.data.esim;
+
+        esim = await this.databaseService.client.esim.upsert({
+          where: { iccid: existingEsimIccid },
+          update: {
+            status: 'RELEASED',
+            uid: esimData.uid,
+            user: { connect: { id: userId } },
+          },
+          create: {
+            status: 'RELEASED',
+            iccid: esimData.iccid,
+            uid: esimData.uid,
+            user: { connect: { id: userId } },
+          },
+        });
+      } catch (error) {
         throw new HttpException(
-          'Belirtilen ICCID değerine sahip mevcut eSIM bulunamadı.',
+          `eSIM doğrulanamadı: ${error.response?.data?.message || error.message}`,
           HttpStatus.BAD_REQUEST,
         );
       }
@@ -133,8 +161,6 @@ export class PlansService {
         HttpStatus.BAD_REQUEST,
       );
     }
-
-    //create new plan
 
     try {
       const planResponse = await axios.post(
@@ -213,7 +239,7 @@ export class PlansService {
       select: { balance: true },
     });
 
-    console.log(user)
+    console.log(user);
     if (!user || !user.balance) {
       throw new HttpException(
         'User or balance not found',

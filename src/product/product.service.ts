@@ -21,7 +21,7 @@ export class ProductService {
       maxDataAllowance,
       validityDays,
       price,
-      inShowCase,
+      inShowcase,
     } = createProductDTO;
 
     try {
@@ -63,7 +63,7 @@ export class ProductService {
             maxDataAllowance,
             validityDays,
             price,
-            inShowCase,
+            inShowCase: inShowcase,
             planTypeId: planTypeData.uid,
           },
         });
@@ -81,4 +81,3 @@ export class ProductService {
     return await this.databaseService.client.productTemplate.findMany();
   }
 }
-

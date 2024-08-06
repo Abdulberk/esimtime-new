@@ -32,7 +32,6 @@ export class PlansController {
     }
   }
 
- 
   @Get('balance')
   @UseGuards(JwtAuthGuard)
   async getAccountBalance(@Req() req: Request) {

@@ -7,7 +7,6 @@ import { ConfigService } from '@nestjs/config';
 import { Request, Response } from 'express';
 import * as express from 'express';
 
-
 export interface RawBodyMiddlewareOptions {
   limit: string;
   rawBodyUrls: string[];
@@ -56,4 +55,3 @@ async function bootstrap() {
   await app.listen(port);
 }
 bootstrap();
-
