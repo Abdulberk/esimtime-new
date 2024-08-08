@@ -28,7 +28,6 @@ export function rawBodyMiddleware(options: RawBodyMiddlewareOptions): unknown {
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    bodyParser: false,
   });
 
   app.useStaticAssets(join(__dirname, '..', 'public'));
