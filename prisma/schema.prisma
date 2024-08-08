@@ -123,4 +123,5 @@ enum PlanStatus {
   ACTIVE
   INACTIVE
   EXPIRED
+  SCHEDULED
 }

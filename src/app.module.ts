@@ -18,6 +18,7 @@ import { PlansModule } from './plans/plans.module';
 import { WebhookModule } from './webhook/webhook.module';
 import { StripeModule } from './payment/stripe.module';
 import { ProductModule } from './product/product.module';
+import { SchedulerModule } from './scheduler/scheduler.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { ProductModule } from './product/product.module';
     WebhookModule,
     StripeModule,
     ProductModule,
+    SchedulerModule,
   ],
   controllers: [AppController],
   providers: [AppService],

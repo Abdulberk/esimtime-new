@@ -13,9 +13,18 @@ export class PlansController {
 
   @Post('purchase')
   @UseGuards(JwtAuthGuard)
-  async purchasePlan(@Body() body: PurchasePlanDTO, @Req() req: Request) {
-    const { planTypeId, amount, createEsim, esimDetails, existingEsimIccid } =
-      body;
+  async purchasePlan(
+    @Body() body: PurchasePlanDTO,
+    @Req() req: Request,
+  ): Promise<any> {
+    const {
+      planTypeId,
+      amount,
+      createEsim,
+      esimDetails,
+      existingEsimIccid,
+      start_time,
+    } = body;
 
     const userId = req.user.sub;
     try {
@@ -26,6 +35,7 @@ export class PlansController {
         createEsim,
         esimDetails,
         existingEsimIccid,
+        start_time,
       );
       return result;
     } catch (error) {

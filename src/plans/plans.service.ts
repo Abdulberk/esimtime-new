@@ -2,12 +2,21 @@ import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
 import { DatabaseService } from 'src/database/database.service';
 import axios from 'axios';
 import { ConfigService } from '@nestjs/config';
+import { SchedulerService } from 'src/scheduler/scheduler.service';
+
+interface Esim {
+  iccid: string;
+  uid: string;
+  status: string;
+  id: number;
+}
 
 @Injectable()
 export class PlansService {
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly configService: ConfigService,
+    private readonly schedulerService: SchedulerService,
   ) {}
 
   async purchasePlan(
@@ -82,7 +91,7 @@ export class PlansService {
       );
     }
 
-    let esim;
+    let esim: Esim;
     if (createEsim) {
       const esimResponse = await axios.post(
         'https://api.maya.net/connectivity/v1/esim',
@@ -163,6 +172,38 @@ export class PlansService {
       );
     }
 
+    if (start_time) {
+      const cronTime = new Date(start_time);
+      console.log(cronTime);
+      this.schedulerService.addCronJob(
+        `activate-plan-${userId}-${esim.iccid}`,
+        cronTime,
+        async () => {
+          await this.activatePlan(esim, planTypeId, userId, amount);
+        },
+      );
+
+      return {
+        planType: planTypeData,
+        esim,
+        cronTime,
+        plan: {
+          planType: planTypeData,
+          amount,
+          start_time,
+        },
+      };
+    } else {
+      return this.activatePlan(esim, planTypeId, userId, amount);
+    }
+  }
+
+  private async activatePlan(
+    esim: Esim,
+    planTypeId: string,
+    userId: number,
+    amount: number,
+  ) {
     try {
       const planResponse = await axios.post(
         `https://api.maya.net/connectivity/v1/esim/${esim.iccid}/plan/${planTypeId}`,
@@ -233,7 +274,6 @@ export class PlansService {
       );
     }
   }
-
   async getAccountBalance(userId: number): Promise<number> {
     const user = await this.databaseService.client.user.findUnique({
       where: { id: userId },

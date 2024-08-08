@@ -1,0 +1,34 @@
+import { Injectable } from '@nestjs/common';
+import { SchedulerRegistry } from '@nestjs/schedule';
+import { Logger } from '@nestjs/common';
+import { CronJob } from 'cron';
+@Injectable()
+export class SchedulerService {
+  private readonly logger = new Logger(SchedulerService.name);
+
+  constructor(private schedulerRegistry: SchedulerRegistry) {}
+  addCronJob(name: string, date: Date, callback: () => void) {
+    const job = new CronJob(date, () => {
+      this.logger.log(`Executing cron job: ${name}`);
+      callback();
+      this.schedulerRegistry.deleteCronJob(name);
+      this.logger.log(`Cron job ${name} deleted`);
+    });
+
+    this.schedulerRegistry.addCronJob(name, job);
+    job.start();
+    this.logger.log(`Cron job ${name} added and started`);
+  }
+
+  deleteCronJob(name: string) {
+    this.schedulerRegistry.deleteCronJob(name);
+    this.logger.log(`Cron job ${name} deleted`);
+  }
+
+  getCronJobs() {
+    const jobs = this.schedulerRegistry.getCronJobs();
+    jobs.forEach((value, key) => {
+      this.logger.log(`Cron job: ${key} -> ${value.running}`);
+    });
+  }
+}
