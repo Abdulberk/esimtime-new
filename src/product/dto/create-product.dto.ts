@@ -21,7 +21,7 @@ export class CreateProductTemplateDTO {
 
   @IsArray()
   @IsNotEmpty()
-  validCountries: string[];
+  validCountries: string[]; 
 
   @IsValidPrice({ message: 'Price must be a valid decimal' })
   @IsNotEmpty()

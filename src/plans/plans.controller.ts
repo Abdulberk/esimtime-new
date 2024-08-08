@@ -1,6 +1,7 @@
 import { Controller, Post, Body, UseGuards, Req, Get } from '@nestjs/common';
 import { PlansService } from './plans.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { PurchasePlanDTO } from './dto/purchase-plan.dto';
 
 interface Request extends Express.Request {
   user: any;
@@ -12,7 +13,7 @@ export class PlansController {
 
   @Post('purchase')
   @UseGuards(JwtAuthGuard)
-  async purchasePlan(@Body() body: any, @Req() req) {
+  async purchasePlan(@Body() body: PurchasePlanDTO, @Req() req: Request) {
     const { planTypeId, amount, createEsim, esimDetails, existingEsimIccid } =
       body;
 

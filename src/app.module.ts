@@ -32,22 +32,6 @@ import { ProductModule } from './product/product.module';
     ProductModule,
   ],
   controllers: [AppController],
-  providers: [
-    AppService,
-    {
-      provide: 'RAW_BODY_MIDDLEWARE_OPTIONS',
-      useValue: {
-        limit: '20mb',
-        rawBodyUrls: ['/webhook/stripe'],
-      } as RawBodyMiddlewareOptions,
-    },
-    RawBodyMiddleware,
-  ],
+  providers: [AppService],
 })
-export class AppModule implements NestModule {
-  configure(consumer: MiddlewareConsumer) {
-    consumer
-      .apply(RawBodyMiddleware)
-      .forRoutes({ path: '/webhook/stripe', method: RequestMethod.POST });
-  }
-}
+export class AppModule {}

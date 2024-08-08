@@ -17,6 +17,7 @@ export class PlansService {
     createEsim: boolean,
     esimDetails: { region: string; tag?: string },
     existingEsimIccid?: string,
+    start_time?: string,
   ) {
     const user = await this.databaseService.client.user.findUnique({
       where: { id: userId },
