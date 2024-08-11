@@ -3,8 +3,6 @@ import { DatabaseService } from 'src/database/database.service';
 import axios from 'axios';
 import { ConfigService } from '@nestjs/config';
 import { SchedulerService } from 'src/scheduler/scheduler.service';
-import { PlanType } from '@prisma/client';
-import { EsimResponse, Esim } from './interfaces/esim-response.interface';
 
 interface CreateEsim {
   iccid: string;
@@ -150,7 +148,6 @@ export class PlansService {
             },
           },
         );
-        
 
         if (esimResponse.status !== 200) {
           throw new HttpException(

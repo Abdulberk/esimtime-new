@@ -1,12 +1,4 @@
-import {
-  Controller,
-  Post,
-  Body,
-  Get,
-  Param,
-  Delete,
-  Patch,
-} from '@nestjs/common';
+import { Controller, Post, Body } from '@nestjs/common';
 import { EsimService } from './esim.service';
 import { CreateEsimDto } from './dto/create-esim.dto';
 

@@ -1,9 +1,6 @@
 import {
   IsString,
-  IsInt,
-  IsArray,
   IsNumber,
-  IsEnum,
   IsNotEmpty,
   IsOptional,
   IsDateString,

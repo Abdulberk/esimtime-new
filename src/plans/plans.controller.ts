@@ -24,7 +24,6 @@ export class PlansController {
       esimDetails,
       existingEsimIccid,
       start_time,
-
     } = body;
 
     const userId = req.user.sub;
