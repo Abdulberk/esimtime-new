@@ -16,9 +16,7 @@ phases:
       - npm run build
   post_build:
     commands:
-      - echo Starting Docker container...
-      - docker-compose up --build -d
-      - echo Build completed successfully!
+      - echo Post building the project...
 
 artifacts:
   files:
