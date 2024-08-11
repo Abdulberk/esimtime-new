@@ -3,8 +3,10 @@ import { DatabaseService } from 'src/database/database.service';
 import axios from 'axios';
 import { ConfigService } from '@nestjs/config';
 import { SchedulerService } from 'src/scheduler/scheduler.service';
+import { PlanType } from '@prisma/client';
+import { EsimResponse, Esim } from './interfaces/esim-response.interface';
 
-interface Esim {
+interface CreateEsim {
   iccid: string;
   uid: string;
   status: string;
@@ -24,10 +26,11 @@ export class PlansService {
     planTypeId: string,
     amount: number,
     createEsim: boolean,
-    esimDetails: { region: string; tag?: string },
+    esimDetails: { region: string; tag?: string; customer_id?: string },
     existingEsimIccid?: string,
     start_time?: string,
   ) {
+    console.log(esimDetails.customer_id);
     const user = await this.databaseService.client.user.findUnique({
       where: { id: userId },
       include: { balance: true, esims: true },
@@ -91,13 +94,14 @@ export class PlansService {
       );
     }
 
-    let esim: Esim;
+    let esim: CreateEsim;
     if (createEsim) {
       const esimResponse = await axios.post(
         'https://api.maya.net/connectivity/v1/esim',
         {
           region: esimDetails.region,
           tag: esimDetails.tag,
+          customer_id: esimDetails.customer_id,
         },
         {
           headers: {
@@ -118,10 +122,21 @@ export class PlansService {
 
       esim = await this.databaseService.client.esim.create({
         data: {
-          iccid: esimData.esim.iccid,
-          uid: esimData.esim.uid,
+          iccid: esimData?.esim?.iccid,
+          uid: esimData?.esim?.uid,
           status: 'RELEASED',
           user: { connect: { id: userId } },
+          serviceStatus: esimData?.esim?.service_status,
+          networkStatus: esimData?.esim?.network_status,
+          activationCode: esimData?.esim?.activation_code,
+          customerId: esimData?.esim?.customer_id,
+          apn: esimData?.esim?.apn,
+          tag: esimData?.esim?.tag,
+          manualCode: esimData?.esim?.manual_code,
+          autoApn: esimData?.esim?.auto_apn,
+          smdpAddress: esimData?.esim?.smdp_address,
+          dateAssigned: esimData?.esim?.date_assigned,
+          region: esimData?.esim_region,
         },
       });
     } else if (existingEsimIccid) {
@@ -135,6 +150,7 @@ export class PlansService {
             },
           },
         );
+        
 
         if (esimResponse.status !== 200) {
           throw new HttpException(
@@ -199,7 +215,7 @@ export class PlansService {
   }
 
   private async activatePlan(
-    esim: Esim,
+    esim: CreateEsim,
     planTypeId: string,
     userId: number,
     amount: number,

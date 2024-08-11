@@ -24,20 +24,50 @@ model User {
   updatedAt DateTime  @updatedAt
 
   @@index([email])
+  @@index([name])
+
+  @@index([phone])
+
 }
 
+
+
+
+enum EsimNetworkStatus {
+  ENABLED
+  DISABLED
+}
 model Esim {
   id        Int       @id @default(autoincrement())
   iccid     String    @unique
   uid       String    @unique
-  status    EsimStatus
+  tag       String ?
+  status    EsimState ?
+  serviceStatus  String ?
+  networkStatus  EsimNetworkStatus @default(ENABLED)
+  activationCode  String ?
+  manualCode  String ?
+  smdpAddress  String ?
+  autoApn  Int ?
+  apn      String ?
+  customerId  String ?
   userId    Int?
   user      User?     @relation(fields: [userId], references: [id])
   plan      Plan?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
+  region    String ?
+  dateAssigned  String ?
 
    @@index([iccid])
+   @@index([uid])
+   @@index([tag])
+   @@index([status])
+   @@index([serviceStatus])
+   @@index([networkStatus])
+   @@index([activationCode])
+   @@index([manualCode])
+   @@index([userId])
 }
 model Plan {
   id            String    @id @default(cuid())
@@ -50,6 +80,11 @@ model Plan {
   status        PlanStatus
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+
+  @@index([esimId])
+  @@index([planTypeId])
+  @@index([status])
+
 }
 
 
@@ -72,6 +107,17 @@ model ProductTemplate {
   inShowCase    Boolean   @default(true)
 
 
+  @@index([templateName])
+  @@index([templateGroup])
+  @@index([region])
+  @@index([validCountry])
+  @@index([trafficPolicyId])
+  @@index([trafficPolicyName])
+  @@index([maxDataAllowance])
+  @@index([validityDays])
+  @@index([price])
+  @@index([planTypeId])
+
 }
 
 enum TemplateGroup {
@@ -91,6 +137,13 @@ model PlanType {
   plans         Plan[]
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
+
+  @@index([name])
+  @@index([dataQuotaMb])
+  @@index([validityDays])
+  @@index([countries])
+  @@index([policyId])
+
 }
 
 
@@ -101,6 +154,9 @@ model AccountBalance {
   balance   Float     @default(0.0)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
+
+  @@index([userId])
+
 }
 
 enum Role {
@@ -109,7 +165,7 @@ enum Role {
   DISTRIBUTOR
 }
 
-enum EsimStatus {
+enum EsimState {
   RELEASED
   ACTIVE
   DISABLED

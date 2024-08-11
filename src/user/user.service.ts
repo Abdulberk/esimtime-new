@@ -39,6 +39,9 @@ export class UserService {
 
       return newUser;
     } catch (error) {
+      if (error instanceof ConflictException) {
+        throw error;
+      }
       throw new InternalServerErrorException(error.message);
     }
   }

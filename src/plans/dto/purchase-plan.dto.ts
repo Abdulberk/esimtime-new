@@ -31,6 +31,7 @@ export class PurchasePlanDTO {
   esimDetails?: {
     region: string;
     tag?: string;
+    customer_id?: string;
   };
 
   @IsOptional()
