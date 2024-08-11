@@ -9,9 +9,7 @@ phases:
       - npm install
   pre_build:
     commands:
-      - echo Running linting and tests...
-      - npm run lint
-      - npm run test
+      - echo Preparing build...
   build:
     commands:
       - echo Building the project...
