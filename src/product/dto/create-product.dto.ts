@@ -1,6 +1,5 @@
 import {
   IsString,
-  IsInt,
   IsArray,
   IsNumber,
   IsEnum,
