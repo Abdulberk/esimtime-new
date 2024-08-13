@@ -28,7 +28,12 @@ export class PlansService {
     existingEsimIccid?: string,
     start_time?: string,
   ) {
-    console.log(esimDetails.customer_id);
+   
+    if (esimDetails.customer_id) {
+      await this.validateCustomer(esimDetails.customer_id);
+    }
+
+
     const user = await this.databaseService.client.user.findUnique({
       where: { id: userId },
       include: { balance: true, esims: true },
@@ -287,6 +292,32 @@ export class PlansService {
       );
     }
   }
+
+
+  private async validateCustomer(customerId: string) {
+    try {
+      const response = await axios.get(
+        `https://api.maya.net/connectivity/v1/customer/${customerId}`,
+        {
+          headers: {
+            Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+
+      if (response.status !== 200) {
+        throw new HttpException('Customer not found', HttpStatus.NOT_FOUND);
+      }
+    } catch (error) {
+      throw new HttpException(
+        `Customer validation failed: ${error.response?.data?.message || error.message}`,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+  }
+
+
   async getAccountBalance(userId: number): Promise<number> {
     const user = await this.databaseService.client.user.findUnique({
       where: { id: userId },
