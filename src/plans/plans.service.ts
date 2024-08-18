@@ -3,6 +3,9 @@ import { DatabaseService } from 'src/database/database.service';
 import axios from 'axios';
 import { ConfigService } from '@nestjs/config';
 import { SchedulerService } from 'src/scheduler/scheduler.service';
+import { EsimState, PlanStatus } from '@prisma/client';
+import { EsimResponse } from './interfaces/esim-response.interface';
+import { PlanResponse } from './interfaces/plan-response.interface';
 
 interface CreateEsim {
   iccid: string;
@@ -68,7 +71,7 @@ export class PlansService {
       }
 
       planTypeData = planTypeResponse.data.plan_type;
-      console.log(planTypeData);
+    
 
       await this.databaseService.client.planType.upsert({
         where: { id: planTypeId },
@@ -119,14 +122,14 @@ export class PlansService {
         );
       }
 
-      const esimData = esimResponse.data;
+      const esimData: EsimResponse = esimResponse.data;
 
       esim = await this.databaseService.client.esim.create({
         data: {
           customer: { connect: { mayaId: esimData?.esim?.customer_id } },
           iccid: esimData?.esim?.iccid,
           uid: esimData?.esim?.uid,
-          status: 'RELEASED',
+          status: esimData?.esim?.state,
           user: { connect: { id: userId } },
           serviceStatus: esimData?.esim?.service_status,
           networkStatus: esimData?.esim?.network_status,
@@ -164,13 +167,13 @@ export class PlansService {
         esim = await this.databaseService.client.esim.upsert({
           where: { iccid: existingEsimIccid },
           update: {
-            status: 'RELEASED',
+            status: EsimState.RELEASED,
             uid: esimData.uid,
             user: { connect: { id: userId } },
           },
           create: {
             customer: { connect: { mayaId: esimData?.customer_id } },
-            status: 'RELEASED',
+            status: EsimState.RELEASED,
             iccid: esimData.iccid,
             uid: esimData.uid,
             user: { connect: { id: userId } },
@@ -191,7 +194,6 @@ export class PlansService {
 
     if (start_time) {
       const cronTime = new Date(start_time);
-      console.log(cronTime);
       this.schedulerService.addCronJob(
         `activate-plan-${userId}-${esim.iccid}`,
         cronTime,
@@ -207,17 +209,17 @@ export class PlansService {
       );
 
       return {
-        planType: planTypeData,
         esim,
         cronTime,
         plan: {
           planType: planTypeData,
           amount,
           start_time,
+          status: PlanStatus.SCHEDULED,
         },
       };
     } else {
-      return this.activatePlan(
+      return await this.activatePlan(
         esim,
         planTypeId,
         userId,
@@ -253,13 +255,25 @@ export class PlansService {
         );
       }
 
+      const planData: PlanResponse = planResponse?.data;
+      console.log(planData)
+
+      const dataQuotaBytes = BigInt(planData.plan.data_quota_bytes);
+      const dataBytesRemaining = BigInt(planData.plan.data_bytes_remaining);
+
       const plan = await this.databaseService.client.plan.create({
         data: {
+          mayaId: planData.plan.id,
           user: { connect: { id: userId } },
           esim: { connect: { id: esim.id } },
           planType: { connect: { id: planTypeId } },
           status: 'ACTIVE',
           customer: { connect: { mayaId: customer_id } },
+          startTime: new Date(planData.plan.start_time),
+          networkStatus: planData.plan.network_status,
+          dataQuotaBytes: dataQuotaBytes,
+          dataBytesRemaining: dataBytesRemaining,
+          countriesEnabled: planData.plan.countries_enabled,
         },
       });
 
@@ -269,26 +283,6 @@ export class PlansService {
         include: { balance: true },
       });
 
-      const updateEsimResponse = await axios.patch(
-        `https://api.maya.net/connectivity/v1/esim/${esim.iccid}`,
-        {
-          network_status: 'enabled',
-        },
-        {
-          headers: {
-            Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
-            'Content-Type': 'application/json',
-          },
-        },
-      );
-
-      if (updateEsimResponse.status !== 200) {
-        throw new HttpException(
-          `eSIM durumu güncellenemedi: ${updateEsimResponse.data.message}`,
-          HttpStatus.BAD_REQUEST,
-        );
-      }
-
       return {
         planId: plan.id,
         userId: plan.userId,
@@ -296,6 +290,11 @@ export class PlansService {
         planTypeId: plan.planTypeId,
         status: plan.status,
         balance: updatedUser.balance?.balance,
+        startTime: plan.startTime,
+        networkStatus: plan.networkStatus,
+        dataQuotaBytes: plan.dataQuotaBytes,
+        dataBytesRemaining: plan.dataBytesRemaining,
+        countriesEnabled: plan.countriesEnabled,
         message: 'Plan successfully purchased and eSIM created.',
       };
     } catch (error) {

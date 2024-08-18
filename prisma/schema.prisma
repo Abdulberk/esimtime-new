@@ -102,6 +102,7 @@ model Esim {
 model Plan {
   id            String    @id @default(cuid())
   userId        Int
+  mayaId        String    @unique
   user          User      @relation(fields: [userId], references: [id])
   customerId    Int
   customer      Customer  @relation(fields: [customerId], references: [id])
@@ -110,6 +111,14 @@ model Plan {
   planTypeId    String    
   planType      PlanType  @relation(fields: [planTypeId], references: [id])
   status        PlanStatus
+
+   startTime           DateTime?   
+  endTime             DateTime?
+  dateActivated       DateTime?
+  networkStatus       String?
+  dataQuotaBytes      BigInt?
+  dataBytesRemaining  BigInt?
+  countriesEnabled    String[]
 
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt

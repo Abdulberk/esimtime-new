@@ -1,9 +1,18 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import {
+  HttpException,
+  HttpStatus,
+  Injectable,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { DatabaseService } from 'src/database/database.service';
 import { CreateCustomerDto } from './dto/create-customer.dto';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { Customer } from '@prisma/client';
+
+function jsonBigIntReplacer(key: string, value: any) {
+  return typeof value === 'bigint' ? value.toString() : value;
+}
 
 @Injectable()
 export class CustomerService {
@@ -12,7 +21,34 @@ export class CustomerService {
     private readonly configService: ConfigService,
   ) {}
 
-  async getCustomers() {}
+  async getCustomers(): Promise<Customer[]> {
+    try {
+      const customers = await this.databaseService.client.customer.findMany({
+        include: {
+          esims: {
+            include: {
+              plan: {
+                include: {
+                  planType: true,
+                },
+              },
+            },
+          },
+        },
+      });
+
+      const serializedCustomers = JSON.parse(
+        JSON.stringify(customers, jsonBigIntReplacer),
+      );
+
+
+      return serializedCustomers;
+    } catch (error) {
+      throw new InternalServerErrorException(
+        'Failed to fetch customers with related data',
+      );
+    }
+  }
 
   async createCustomer(
     createCustomerDto: CreateCustomerDto,

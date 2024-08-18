@@ -27,7 +27,6 @@ export class AuthService {
     const createPartialCustomerDto: CreateCustomerDto = {
       firstName: createAuthDto?.name,
       email: createAuthDto?.email,
-
     };
 
     const newCustomer = await this.customerService.createCustomer(

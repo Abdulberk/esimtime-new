@@ -1,16 +1,24 @@
+import { EsimState } from "@prisma/client";
+
 export interface Esim {
   apn: string;
   tag: string;
   uid: string;
   iccid: string;
-  state: string;
+  state: EsimState
   auto_apn: number;
   manual_code: string;
   smdp_address: string;
   date_assigned: string;
-  network_status: string;
+  network_status: NetworkStatus;
   service_status: string;
   activation_code: string;
+  customer_id?: string;
+}
+
+export enum NetworkStatus {
+  ENABLED = 'ENABLED',
+  DISABLED = 'DISABLED',
 }
 
 export interface EsimResponse {
@@ -20,4 +28,5 @@ export interface EsimResponse {
   message: string;
   request_id: string;
   developer_message: string;
+  esim_region?: string;
 }

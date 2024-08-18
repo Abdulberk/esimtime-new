@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "Plan" ALTER COLUMN "dataBytesRemaining" SET DATA TYPE BIGINT,
+ALTER COLUMN "dataQuotaBytes" SET DATA TYPE BIGINT;
