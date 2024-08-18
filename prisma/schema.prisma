@@ -22,6 +22,7 @@ model User {
   balance   AccountBalance?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
+ customer  Customer ?
 
   @@index([email])
   @@index([name])
@@ -31,6 +32,34 @@ model User {
 }
 
 
+model Customer {
+  id        Int       @id @default(autoincrement())
+  mayaId       String?   @unique
+  firstName    String?
+  lastName     String?
+  email        String?
+  country      String?
+  phoneMobile  String?
+   orgName      String?
+  orgUrl       String?
+  tag          String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+     userId       Int       @unique
+  user         User      @relation(fields: [userId], references: [id])
+ esims        Esim[]
+  plans        Plan[]
+
+
+  @@index([mayaId])
+  @@index([firstName])
+  @@index([lastName])
+  @@index([email])
+  @@index([country])
+  @@index([phoneMobile])
+
+
+}
 
 
 enum EsimNetworkStatus {
@@ -50,9 +79,10 @@ model Esim {
   smdpAddress  String ?
   autoApn  Int ?
   apn      String ?
-  customerId  String ?
-  userId    Int?
-  user      User?     @relation(fields: [userId], references: [id])
+  customer      Customer  @relation(fields: [customerId], references: [id])
+  customerId    Int 
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id])
   plan      Plan?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -73,13 +103,18 @@ model Plan {
   id            String    @id @default(cuid())
   userId        Int
   user          User      @relation(fields: [userId], references: [id])
+  customerId    Int
+  customer      Customer  @relation(fields: [customerId], references: [id])
   esimId        Int       @unique
   esim          Esim      @relation(fields: [esimId], references: [id]) 
   planTypeId    String    
   planType      PlanType  @relation(fields: [planTypeId], references: [id])
   status        PlanStatus
+
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+
+
 
   @@index([esimId])
   @@index([planTypeId])

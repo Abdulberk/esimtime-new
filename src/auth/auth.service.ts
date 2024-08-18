@@ -7,16 +7,38 @@ import { UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { ConfigService } from '@nestjs/config';
 import { User } from '@prisma/client';
+import { CustomerService } from 'src/customer/customer.service';
+import { RegisterResponse } from './interfaces/register-response.interface';
+import { CreateCustomerDto } from 'src/customer/dto/create-customer.dto';
 @Injectable()
 export class AuthService {
   constructor(
     private userService: UserService,
     private jwtService: JwtService,
     private configService: ConfigService,
+    private customerService: CustomerService,
   ) {}
 
-  async register(createAuthDto: Prisma.UserCreateInput) {
-    return this.userService.create(createAuthDto);
+  async register(
+    createAuthDto: Prisma.UserCreateInput,
+  ): Promise<RegisterResponse> {
+    const newUser = await this.userService.create(createAuthDto);
+
+    const createPartialCustomerDto: CreateCustomerDto = {
+      firstName: createAuthDto?.name,
+      email: createAuthDto?.email,
+
+    };
+
+    const newCustomer = await this.customerService.createCustomer(
+      createPartialCustomerDto,
+      newUser.id,
+    );
+
+    return {
+      user: newUser,
+      customer: newCustomer,
+    };
   }
 
   async login(loginAuthDto: LoginDto): Promise<any> {

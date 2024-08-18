@@ -1,7 +1,11 @@
-import { Controller, Post, Body } from '@nestjs/common';
+import { Controller, Post, Body, Get, UseGuards } from '@nestjs/common';
 import { EsimService } from './esim.service';
 import { CreateEsimDto } from './dto/create-esim.dto';
-
+import { SendSMSDto } from './dto/send-sms.dto';
+import { Role } from '@prisma/client';
+import { RoleGuard } from 'src/auth/guards/role.guard';
+import { Roles } from 'src/auth/decorators/role.decorator';
+import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 @Controller('esim')
 export class EsimController {
   constructor(private readonly esimService: EsimService) {}
@@ -9,5 +13,10 @@ export class EsimController {
   @Post('create')
   async createEsim(@Body() createEsimDto: CreateEsimDto) {
     return this.esimService.createEsim(createEsimDto);
+  }
+
+  @Post('send-sms')
+  async sendSMS(@Body() SendSMSDto: SendSMSDto) {
+    return this.esimService.sendSMS(SendSMSDto);
   }
 }

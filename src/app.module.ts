@@ -12,6 +12,8 @@ import { StripeModule } from './payment/stripe.module';
 import { ProductModule } from './product/product.module';
 import { SchedulerModule } from './scheduler/scheduler.module';
 import { EsimModule } from './esim/esim.module';
+import { AccessModule } from '@app/common/access-control/access.module';
+import { CustomerModule } from './customer/customer.module';
 
 @Module({
   imports: [
@@ -26,6 +28,8 @@ import { EsimModule } from './esim/esim.module';
     ProductModule,
     SchedulerModule,
     EsimModule,
+    AccessModule,
+    CustomerModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -28,11 +28,9 @@ export class PlansService {
     existingEsimIccid?: string,
     start_time?: string,
   ) {
-   
-    if (esimDetails.customer_id) {
-      await this.validateCustomer(esimDetails.customer_id);
+    if (esimDetails?.customer_id) {
+      await this.validateCustomer(esimDetails?.customer_id);
     }
-
 
     const user = await this.databaseService.client.user.findUnique({
       where: { id: userId },
@@ -125,6 +123,7 @@ export class PlansService {
 
       esim = await this.databaseService.client.esim.create({
         data: {
+          customer: { connect: { mayaId: esimData?.esim?.customer_id } },
           iccid: esimData?.esim?.iccid,
           uid: esimData?.esim?.uid,
           status: 'RELEASED',
@@ -132,7 +131,6 @@ export class PlansService {
           serviceStatus: esimData?.esim?.service_status,
           networkStatus: esimData?.esim?.network_status,
           activationCode: esimData?.esim?.activation_code,
-          customerId: esimData?.esim?.customer_id,
           apn: esimData?.esim?.apn,
           tag: esimData?.esim?.tag,
           manualCode: esimData?.esim?.manual_code,
@@ -171,6 +169,7 @@ export class PlansService {
             user: { connect: { id: userId } },
           },
           create: {
+            customer: { connect: { mayaId: esimData?.customer_id } },
             status: 'RELEASED',
             iccid: esimData.iccid,
             uid: esimData.uid,
@@ -197,7 +196,13 @@ export class PlansService {
         `activate-plan-${userId}-${esim.iccid}`,
         cronTime,
         async () => {
-          await this.activatePlan(esim, planTypeId, userId, amount);
+          await this.activatePlan(
+            esim,
+            planTypeId,
+            userId,
+            amount,
+            esimDetails?.customer_id,
+          );
         },
       );
 
@@ -212,7 +217,13 @@ export class PlansService {
         },
       };
     } else {
-      return this.activatePlan(esim, planTypeId, userId, amount);
+      return this.activatePlan(
+        esim,
+        planTypeId,
+        userId,
+        amount,
+        esimDetails?.customer_id,
+      );
     }
   }
 
@@ -221,6 +232,7 @@ export class PlansService {
     planTypeId: string,
     userId: number,
     amount: number,
+    customer_id: string,
   ) {
     try {
       const planResponse = await axios.post(
@@ -247,6 +259,7 @@ export class PlansService {
           esim: { connect: { id: esim.id } },
           planType: { connect: { id: planTypeId } },
           status: 'ACTIVE',
+          customer: { connect: { mayaId: customer_id } },
         },
       });
 
@@ -293,7 +306,6 @@ export class PlansService {
     }
   }
 
-
   private async validateCustomer(customerId: string) {
     try {
       const response = await axios.get(
@@ -316,7 +328,6 @@ export class PlansService {
       );
     }
   }
-
 
   async getAccountBalance(userId: number): Promise<number> {
     const user = await this.databaseService.client.user.findUnique({
