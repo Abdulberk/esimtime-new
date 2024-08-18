@@ -6,7 +6,6 @@ export interface PlanResponse {
   plan: Plan;
 }
 
-
 export interface Plan {
   id: string;
   end_time: string;

@@ -71,7 +71,6 @@ export class PlansService {
       }
 
       planTypeData = planTypeResponse.data.plan_type;
-    
 
       await this.databaseService.client.planType.upsert({
         where: { id: planTypeId },
@@ -256,7 +255,7 @@ export class PlansService {
       }
 
       const planData: PlanResponse = planResponse?.data;
-      console.log(planData)
+      console.log(planData);
 
       const dataQuotaBytes = BigInt(planData.plan.data_quota_bytes);
       const dataBytesRemaining = BigInt(planData.plan.data_bytes_remaining);
