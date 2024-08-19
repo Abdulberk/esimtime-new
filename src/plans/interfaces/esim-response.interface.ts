@@ -1,11 +1,11 @@
-import { EsimState } from "@prisma/client";
+import { EsimState } from '@prisma/client';
 
 export interface Esim {
   apn: string;
   tag: string;
   uid: string;
   iccid: string;
-  state: EsimState
+  state: EsimState;
   auto_apn: number;
   manual_code: string;
   smdp_address: string;

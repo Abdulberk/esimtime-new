@@ -41,7 +41,6 @@ export class CustomerService {
         JSON.stringify(customers, jsonBigIntReplacer),
       );
 
-
       return serializedCustomers;
     } catch (error) {
       throw new InternalServerErrorException(

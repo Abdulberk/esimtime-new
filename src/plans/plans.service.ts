@@ -31,13 +31,58 @@ export class PlansService {
     existingEsimIccid?: string,
     start_time?: string,
   ) {
+    await this.validateInput(
+      userId,
+      amount,
+      createEsim,
+      existingEsimIccid,
+      esimDetails,
+    );
+
+    const planTypeData = await this.fetchPlanType(planTypeId);
+
+    const esim = await this.handleEsimCreationOrUpdate(
+      createEsim,
+      existingEsimIccid,
+      userId,
+      esimDetails,
+    );
+
+    if (start_time) {
+      return this.schedulePlanActivation(
+        esim,
+        planTypeId,
+        userId,
+        amount,
+        esimDetails.customer_id,
+        start_time,
+        planTypeData,
+      );
+    } else {
+      return this.activatePlan(
+        esim,
+        planTypeId,
+        userId,
+        amount,
+        esimDetails.customer_id,
+      );
+    }
+  }
+
+  private async validateInput(
+    userId: number,
+    amount: number,
+    createEsim: boolean,
+    existingEsimIccid?: string,
+    esimDetails?: { customer_id?: string },
+  ) {
     if (esimDetails?.customer_id) {
-      await this.validateCustomer(esimDetails?.customer_id);
+      await this.validateCustomer(esimDetails.customer_id);
     }
 
     const user = await this.databaseService.client.user.findUnique({
       where: { id: userId },
-      include: { balance: true, esims: true },
+      include: { balance: true },
     });
 
     if (user.balance?.balance < amount) {
@@ -50,8 +95,9 @@ export class PlansService {
         HttpStatus.BAD_REQUEST,
       );
     }
+  }
 
-    let planTypeData;
+  private async fetchPlanType(planTypeId: string) {
     try {
       const planTypeResponse = await axios.get(
         `https://api.maya.net/connectivity/v1/plan-type/${planTypeId}`,
@@ -70,36 +116,56 @@ export class PlansService {
         );
       }
 
-      planTypeData = planTypeResponse.data.plan_type;
-    
+      const planTypeData = planTypeResponse.data.plan_type;
 
       await this.databaseService.client.planType.upsert({
         where: { id: planTypeId },
-        update: {
-          name: planTypeData.name,
-          dataQuotaMb: planTypeData.data_quota_mb,
-          validityDays: planTypeData.validity_days,
-          countries: planTypeData.countries_enabled,
-          policyId: planTypeData.policy_id,
-        },
-        create: {
-          id: planTypeId,
-          name: planTypeData.name,
-          dataQuotaMb: planTypeData.data_quota_mb,
-          validityDays: planTypeData.validity_days,
-          countries: planTypeData.countries_enabled,
-          policyId: planTypeData.policy_id,
-        },
+        update: this.mapPlanTypeData(planTypeData),
+        create: { id: planTypeId, ...this.mapPlanTypeData(planTypeData) },
       });
+
+      return planTypeData;
     } catch (error) {
       throw new HttpException(
         `Plan Type doğrulanamadı: ${error.response?.data?.message || error.message}`,
         HttpStatus.BAD_REQUEST,
       );
     }
+  }
 
-    let esim: CreateEsim;
+  private mapPlanTypeData(planTypeData: any) {
+    return {
+      name: planTypeData.name,
+      dataQuotaMb: planTypeData.data_quota_mb,
+      validityDays: planTypeData.validity_days,
+      countries: planTypeData.countries_enabled,
+      policyId: planTypeData.policy_id,
+    };
+  }
+
+  private async handleEsimCreationOrUpdate(
+    createEsim: boolean,
+    existingEsimIccid: string | undefined,
+    userId: number,
+    esimDetails: { region: string; tag?: string; customer_id?: string },
+  ) {
     if (createEsim) {
+      return this.createEsim(esimDetails, userId);
+    } else if (existingEsimIccid) {
+      return this.updateEsim(existingEsimIccid, userId);
+    } else {
+      throw new HttpException(
+        'eSIM oluşturulması veya mevcut eSIM sağlanması gerekiyor.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+  }
+
+  private async createEsim(
+    esimDetails: { region: string; tag?: string; customer_id?: string },
+    userId: number,
+  ) {
+    try {
       const esimResponse = await axios.post(
         'https://api.maya.net/connectivity/v1/esim',
         {
@@ -123,8 +189,7 @@ export class PlansService {
       }
 
       const esimData: EsimResponse = esimResponse.data;
-
-      esim = await this.databaseService.client.esim.create({
+      return this.databaseService.client.esim.create({
         data: {
           customer: { connect: { mayaId: esimData?.esim?.customer_id } },
           iccid: esimData?.esim?.iccid,
@@ -143,90 +208,85 @@ export class PlansService {
           region: esimData?.esim_region,
         },
       });
-    } else if (existingEsimIccid) {
-      try {
-        const esimResponse = await axios.get(
-          `https://api.maya.net/connectivity/v1/esim/${existingEsimIccid}`,
-          {
-            headers: {
-              Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
-              'Content-Type': 'application/json',
-            },
-          },
-        );
-
-        if (esimResponse.status !== 200) {
-          throw new HttpException(
-            `eSIM doğrulanamadı: ${esimResponse.data.message}`,
-            HttpStatus.BAD_REQUEST,
-          );
-        }
-
-        const esimData = esimResponse.data.esim;
-
-        esim = await this.databaseService.client.esim.upsert({
-          where: { iccid: existingEsimIccid },
-          update: {
-            status: EsimState.RELEASED,
-            uid: esimData.uid,
-            user: { connect: { id: userId } },
-          },
-          create: {
-            customer: { connect: { mayaId: esimData?.customer_id } },
-            status: EsimState.RELEASED,
-            iccid: esimData.iccid,
-            uid: esimData.uid,
-            user: { connect: { id: userId } },
-          },
-        });
-      } catch (error) {
-        throw new HttpException(
-          `eSIM doğrulanamadı: ${error.response?.data?.message || error.message}`,
-          HttpStatus.BAD_REQUEST,
-        );
-      }
-    } else {
+    } catch (error) {
       throw new HttpException(
-        'eSIM oluşturulması veya mevcut eSIM sağlanması gerekiyor.',
+        `eSIM oluşturulamadı: ${error.response?.data?.message || error.message}`,
         HttpStatus.BAD_REQUEST,
       );
     }
+  }
 
-    if (start_time) {
-      const cronTime = new Date(start_time);
-      this.schedulerService.addCronJob(
-        `activate-plan-${userId}-${esim.iccid}`,
-        cronTime,
-        async () => {
-          await this.activatePlan(
-            esim,
-            planTypeId,
-            userId,
-            amount,
-            esimDetails?.customer_id,
-          );
+  private async updateEsim(existingEsimIccid: string, userId: number) {
+    try {
+      const esimResponse = await axios.get(
+        `https://api.maya.net/connectivity/v1/esim/${existingEsimIccid}`,
+        {
+          headers: {
+            Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+            'Content-Type': 'application/json',
+          },
         },
       );
 
-      return {
-        esim,
-        cronTime,
-        plan: {
-          planType: planTypeData,
-          amount,
-          start_time,
-          status: PlanStatus.SCHEDULED,
+      if (esimResponse.status !== 200) {
+        throw new HttpException(
+          `eSIM doğrulanamadı: ${esimResponse.data.message}`,
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
+      const esimData = esimResponse.data.esim;
+      return this.databaseService.client.esim.upsert({
+        where: { iccid: existingEsimIccid },
+        update: {
+          status: EsimState.RELEASED,
+          uid: esimData.uid,
+          user: { connect: { id: userId } },
         },
-      };
-    } else {
-      return await this.activatePlan(
-        esim,
-        planTypeId,
-        userId,
-        amount,
-        esimDetails?.customer_id,
+        create: {
+          customer: { connect: { mayaId: esimData?.customer_id } },
+          status: EsimState.RELEASED,
+          iccid: esimData.iccid,
+          uid: esimData.uid,
+          user: { connect: { id: userId } },
+        },
+      });
+    } catch (error) {
+      throw new HttpException(
+        `eSIM doğrulanamadı: ${error.response?.data?.message || error.message}`,
+        HttpStatus.BAD_REQUEST,
       );
     }
+  }
+
+  private schedulePlanActivation(
+    esim: CreateEsim,
+    planTypeId: string,
+    userId: number,
+    amount: number,
+    customer_id: string | undefined,
+    start_time: string,
+    planTypeData: any,
+  ) {
+    const cronTime = new Date(start_time);
+    this.schedulerService.addCronJob(
+      `activate-plan-${userId}-${esim.iccid}`,
+      cronTime,
+      async () => {
+        await this.activatePlan(esim, planTypeId, userId, amount, customer_id);
+      },
+    );
+
+    return {
+      esim,
+      cronTime,
+      plan: {
+        planType: planTypeData,
+        amount,
+        start_time,
+        status: PlanStatus.SCHEDULED,
+      },
+    };
   }
 
   private async activatePlan(
@@ -234,7 +294,7 @@ export class PlansService {
     planTypeId: string,
     userId: number,
     amount: number,
-    customer_id: string,
+    customer_id: string | undefined,
   ) {
     try {
       const planResponse = await axios.post(
@@ -256,18 +316,17 @@ export class PlansService {
       }
 
       const planData: PlanResponse = planResponse?.data;
-      console.log(planData)
-
       const dataQuotaBytes = BigInt(planData.plan.data_quota_bytes);
       const dataBytesRemaining = BigInt(planData.plan.data_bytes_remaining);
 
+      
       const plan = await this.databaseService.client.plan.create({
         data: {
           mayaId: planData.plan.id,
           user: { connect: { id: userId } },
           esim: { connect: { id: esim.id } },
           planType: { connect: { id: planTypeId } },
-          status: 'ACTIVE',
+          status: PlanStatus.ACTIVE,
           customer: { connect: { mayaId: customer_id } },
           startTime: new Date(planData.plan.start_time),
           networkStatus: planData.plan.network_status,
