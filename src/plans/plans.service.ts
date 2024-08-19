@@ -1,4 +1,4 @@
-import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
+import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { DatabaseService } from 'src/database/database.service';
 import axios from 'axios';
 import { ConfigService } from '@nestjs/config';
@@ -6,6 +6,7 @@ import { SchedulerService } from 'src/scheduler/scheduler.service';
 import { EsimState, PlanStatus } from '@prisma/client';
 import { EsimResponse } from './interfaces/esim-response.interface';
 import { PlanResponse } from './interfaces/plan-response.interface';
+import { Cron, CronExpression } from '@nestjs/schedule';
 
 interface CreateEsim {
   iccid: string;
@@ -16,6 +17,7 @@ interface CreateEsim {
 
 @Injectable()
 export class PlansService {
+  private readonly logger = new Logger(PlansService.name);
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly configService: ConfigService,
@@ -319,7 +321,6 @@ export class PlansService {
       const dataQuotaBytes = BigInt(planData.plan.data_quota_bytes);
       const dataBytesRemaining = BigInt(planData.plan.data_bytes_remaining);
 
-      
       const plan = await this.databaseService.client.plan.create({
         data: {
           mayaId: planData.plan.id,
@@ -402,5 +403,56 @@ export class PlansService {
     }
 
     return user.balance.balance;
+  }
+
+  @Cron(CronExpression.EVERY_HOUR)
+  async syncPlanData() {
+    this.logger.log('Starting plan data sync process...');
+
+    const plans = await this.databaseService.client.plan.findMany({
+      include: {
+        esim: true,
+      },
+    });
+
+    console.log(plans);
+    for (const plan of plans) {
+      try {
+        this.logger.log(
+          `Syncing plan ID: ${plan.mayaId}, eSIM ICCID: ${plan.esim.iccid}`,
+        );
+
+        const response = await axios.get(
+          `https://api.maya.net/connectivity/v1/esim/${plan.esim.iccid}/plan/${plan?.mayaId}`,
+          {
+            headers: {
+              Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+              'Content-Type': 'application/json',
+            },
+          },
+        );
+
+        const planData: PlanResponse = response?.data;
+        const dataQuotaBytes = BigInt(planData.plan.data_quota_bytes);
+        const dataBytesRemaining = BigInt(planData.plan.data_bytes_remaining);
+
+        await this.databaseService.client.plan.update({
+          where: { id: plan.id },
+          data: {
+            dataQuotaBytes: dataQuotaBytes,
+            dataBytesRemaining: dataBytesRemaining,
+            networkStatus: planData.plan.network_status,
+          },
+        });
+
+        this.logger.log(`Successfully synced plan ID: ${plan.id}`);
+      } catch (error) {
+        this.logger.error(
+          `Failed to sync plan ID: ${plan.id}. Error: ${error.message}`,
+        );
+      }
+    }
+
+    this.logger.log('Completed plan data sync process.');
   }
 }

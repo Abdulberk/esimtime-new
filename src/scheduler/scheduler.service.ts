@@ -25,6 +25,17 @@ export class SchedulerService {
     this.logger.log(`Cron job ${name} deleted`);
   }
 
+  addHourlySyncJob(name: string, callback: () => void) {
+    const job = new CronJob('0 * * * *', () => {
+      this.logger.log(`Executing hourly sync job: ${name}`);
+      callback();
+    });
+
+    this.schedulerRegistry.addCronJob(name, job);
+    job.start();
+    this.logger.log(`Hourly sync job ${name} added and started`);
+  }
+
   getCronJobs() {
     const jobs = this.schedulerRegistry.getCronJobs();
     jobs.forEach((value, key) => {
