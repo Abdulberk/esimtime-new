@@ -6,7 +6,7 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
-import { User } from '.prisma/client';
+import { Role, User } from '.prisma/client';
 
 @Injectable()
 export class UserService {
@@ -46,6 +46,12 @@ export class UserService {
     }
   }
 
+  async updateUserRole(userId: number, role: Role): Promise<User> {
+    return this.databaseService.client.user.update({
+      where: { id: userId },
+      data: { role },
+    });
+  }
   async findByEmail(email: string): Promise<User> {
     try {
       const user = await this.databaseService.client.user.findUnique({

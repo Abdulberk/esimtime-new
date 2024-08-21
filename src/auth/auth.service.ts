@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import { UserService } from 'src/user/user.service';
 import { LoginDto } from './dto/login.dto';
 import { JwtService } from '@nestjs/jwt';
@@ -70,6 +70,53 @@ export class AuthService {
     return userExists;
   }
 
+  async loginWithRole(
+    email: string,
+    password: string,
+    role: Role,
+  ): Promise<any> {
+    const user = await this.userService.findByEmail(email);
+  
+    if (!user) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+  
+    const isPasswordValid = await bcrypt.compare(password, user.password);
+    if (!isPasswordValid) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+  
+    const updatedUser = await this.userService.updateUserRole(user.id, role);
+  
+    const tokens = await this.generateAdminTokens(updatedUser, role);
+    return {
+      user: updatedUser,
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+    };
+  }
+  
+
+
+
+  async generateAdminTokens(
+    user: User,
+    role: Role,
+  ): Promise<{ accessToken: string; refreshToken: string }> {
+    const payload = { email: user.email, sub: user.id, role };
+
+    const accessToken = await this.jwtService.signAsync(payload, {
+      expiresIn: this.configService.get('JWT_EXPIRES'),
+      secret: this.configService.get('JWT_SECRET'),
+    });
+
+    const refreshToken = await this.jwtService.signAsync(payload, {
+      expiresIn: this.configService.get('JWT_REFRESH_EXPIRES'),
+      secret: this.configService.get('JWT_REFRESH_SECRET'),
+    });
+
+    return { accessToken, refreshToken };
+  }
   async generateTokens(
     user: User,
   ): Promise<{ accessToken: string; refreshToken: string }> {

@@ -1,6 +1,6 @@
 import { Controller, Post, Body } from '@nestjs/common';
 import { AuthService } from './auth.service';
-import { Prisma } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import { LoginDto } from './dto/login.dto';
 @Controller('auth')
 export class AuthController {
@@ -15,4 +15,9 @@ export class AuthController {
   login(@Body() loginAuthDto: LoginDto) {
     return this.authService.login(loginAuthDto);
   }
+
+  @Post('/login-with-role')
+  loginWithRole(@Body() body: { email: string; password: string; role: Role }) {
+    return this.authService.loginWithRole(body.email, body.password, body.role);
+  } 
 }
