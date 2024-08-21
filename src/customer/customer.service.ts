@@ -51,13 +51,26 @@ export class CustomerService {
 
   async getCustomerById(id: number): Promise<Customer> {
     try {
-      return await this.databaseService.client.customer.findUnique({
+      const customer =  await this.databaseService.client.customer.findUnique({
         where: { id: Number(id) },
         include: {
-          esims: true,
-          plans: true,
+          esims: {
+            include: {
+              plan: {
+                include: {
+                  planType: true,
+                },
+              },
+            },
+          },
         },
       });
+
+      const serializedCustomers = JSON.parse(
+        JSON.stringify(customer, jsonBigIntReplacer),
+      );
+
+      return serializedCustomers;
     } catch (error) {
       throw new InternalServerErrorException('Failed to fetch customer');
     }
@@ -82,7 +95,7 @@ export class CustomerService {
           },
         },
       );
-      
+
 
       if (response.status !== HttpStatus.CREATED) {
         throw new HttpException(
