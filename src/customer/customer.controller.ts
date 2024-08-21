@@ -10,7 +10,7 @@ import { CreateCustomerDto } from './dto/create-customer.dto';
 export class CustomerController {
   constructor(private readonly customerService: CustomerService) {}
   @UseGuards(JwtAuthGuard, RoleGuard)
-  @Roles(Role.USER)
+  @Roles(Role.ADMIN)
   @Get('list')
   async getEsimList() {
     return this.customerService.getCustomers();
