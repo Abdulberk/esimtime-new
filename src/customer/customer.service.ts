@@ -49,6 +49,20 @@ export class CustomerService {
     }
   }
 
+  async getCustomerById(id: number): Promise<Customer> {
+    try {
+      return await this.databaseService.client.customer.findUnique({
+        where: { id: Number(id) },
+        include: {
+          esims: true,
+          plans: true,
+        },
+      });
+    } catch (error) {
+      throw new InternalServerErrorException('Failed to fetch customer');
+    }
+  }
+
   async createCustomer(
     createCustomerDto: CreateCustomerDto,
     userId: number,
@@ -68,6 +82,7 @@ export class CustomerService {
           },
         },
       );
+      
 
       if (response.status !== HttpStatus.CREATED) {
         throw new HttpException(

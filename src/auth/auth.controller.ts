@@ -19,5 +19,5 @@ export class AuthController {
   @Post('/login-with-role')
   loginWithRole(@Body() body: { email: string; password: string; role: Role }) {
     return this.authService.loginWithRole(body.email, body.password, body.role);
-  } 
+  }
 }

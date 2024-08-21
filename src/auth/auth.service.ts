@@ -76,18 +76,18 @@ export class AuthService {
     role: Role,
   ): Promise<any> {
     const user = await this.userService.findByEmail(email);
-  
+
     if (!user) {
       throw new UnauthorizedException('Invalid credentials');
     }
-  
+
     const isPasswordValid = await bcrypt.compare(password, user.password);
     if (!isPasswordValid) {
       throw new UnauthorizedException('Invalid credentials');
     }
-  
+
     const updatedUser = await this.userService.updateUserRole(user.id, role);
-  
+
     const tokens = await this.generateAdminTokens(updatedUser, role);
     return {
       user: updatedUser,
@@ -95,9 +95,6 @@ export class AuthService {
       refreshToken: tokens.refreshToken,
     };
   }
-  
-
-
 
   async generateAdminTokens(
     user: User,
