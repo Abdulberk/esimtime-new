@@ -3,6 +3,7 @@ import {
   HttpException,
   HttpStatus,
   InternalServerErrorException,
+  NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from 'src/database/database.service';
@@ -10,6 +11,7 @@ import { CreateProductTemplateDTO } from './dto/create-product.dto';
 import axios from 'axios';
 import { Prisma, TemplateGroup } from '@prisma/client';
 import { TemplateType } from './interfaces/filter-products.interface';
+import { FilterProductDTO } from './dto/filter-products.dto';
 
 @Injectable()
 export class ProductService {
@@ -99,7 +101,8 @@ export class ProductService {
     return await this.databaseService.client.productTemplate.findMany();
   }
 
-  async filterProducts(type: TemplateGroup, region?: string, country?: string) {
+  async filterProducts(query: FilterProductDTO) {
+    const { type, country, region } = query;
     try {
       const enumType = this.getEnumValueFromString(type, TemplateGroup);
 
@@ -119,10 +122,21 @@ export class ProductService {
         whereClause.region = region;
       }
 
-      return await this.databaseService.client.productTemplate.findMany({
-        where: whereClause,
-      });
+      const products =
+        await this.databaseService.client.productTemplate.findMany({
+          where: whereClause,
+        });
+
+      if (!products || products.length === 0) {
+        throw new NotFoundException('No products found for the query');
+      }
+
+      return products;
     } catch (error) {
+      if (error instanceof NotFoundException) {
+        throw error;
+      }
+
       throw new InternalServerErrorException(error.message);
     }
   }
