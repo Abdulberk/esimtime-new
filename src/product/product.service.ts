@@ -1,8 +1,15 @@
-import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
+import {
+  Injectable,
+  HttpException,
+  HttpStatus,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from 'src/database/database.service';
 import { CreateProductTemplateDTO } from './dto/create-product.dto';
 import axios from 'axios';
+import { Prisma, TemplateGroup } from '@prisma/client';
+import { TemplateType } from './interfaces/filter-products.interface';
 
 @Injectable()
 export class ProductService {
@@ -25,6 +32,7 @@ export class ProductService {
     } = createProductDTO;
 
     try {
+      console.log('Creating Plan Type');
       const planTypeResponse = await axios.post(
         'https://api.maya.net/connectivity/v1/plan-type',
         {
@@ -41,6 +49,8 @@ export class ProductService {
           },
         },
       );
+      console.log('Plan Type created');
+      console.log(planTypeResponse);
 
       if (planTypeResponse.status !== 201) {
         throw new HttpException(
@@ -70,14 +80,65 @@ export class ProductService {
 
       return productTemplate;
     } catch (error) {
+      console.error('Full Error Details:', error);
+
+      const status = error.response?.status || HttpStatus.INTERNAL_SERVER_ERROR;
+      const developerMessage =
+        error.response?.data?.message ||
+        error.message ||
+        'Unexpected error occurred';
+
       throw new HttpException(
-        `Product creation failed: ${error.response?.data?.message || error.message}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
+        `Product creation failed: ${developerMessage}`,
+        status,
       );
     }
   }
 
   async getAllProductTemplates() {
     return await this.databaseService.client.productTemplate.findMany();
+  }
+
+  async filterProducts(type: TemplateGroup, region?: string, country?: string) {
+    try {
+      const enumType = this.getEnumValueFromString(type, TemplateGroup);
+
+      if (!enumType) {
+        throw new Error('Invalid template group');
+      }
+
+      const whereClause: Prisma.ProductTemplateWhereInput = {
+        templateGroup: enumType,
+      };
+
+      if (type === TemplateGroup.LOCAL.toLowerCase() && country) {
+        whereClause.validCountry = { has: country };
+      }
+
+      if (type === TemplateGroup.REGIONAL.toLowerCase() && region) {
+        whereClause.region = region;
+      }
+
+      return await this.databaseService.client.productTemplate.findMany({
+        where: whereClause,
+      });
+    } catch (error) {
+      throw new InternalServerErrorException(error.message);
+    }
+  }
+
+  private getEnumValueFromString<T>(
+    value: string,
+    enumObject: T,
+  ): T[keyof T] | null {
+    const enumKey = Object.keys(enumObject).find(
+      (key) => key.toLowerCase() === value.toLowerCase(),
+    );
+
+    if (enumKey) {
+      return enumObject[enumKey as keyof T];
+    }
+
+    return null;
   }
 }
