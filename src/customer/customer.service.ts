@@ -3,6 +3,7 @@ import {
   HttpStatus,
   Injectable,
   InternalServerErrorException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { DatabaseService } from 'src/database/database.service';
 import { CreateCustomerDto } from './dto/create-customer.dto';
@@ -49,10 +50,11 @@ export class CustomerService {
     }
   }
 
-  async getCustomerById(id: number): Promise<Customer> {
+  async getCustomerById(id: number, userId: number): Promise<Customer> {
     try {
-      const customer =  await this.databaseService.client.customer.findUnique({
-        where: { id: Number(id) },
+ 
+      const customer = await this.databaseService.client.customer.findFirst({
+        where: { id: Number(id), userId: userId },
         include: {
           esims: {
             include: {
@@ -66,13 +68,23 @@ export class CustomerService {
         },
       });
 
+      if (!customer) {
+        throw new UnauthorizedException(
+          'You do not have access to this customer',
+        );
+      }
+
       const serializedCustomers = JSON.parse(
         JSON.stringify(customer, jsonBigIntReplacer),
       );
 
       return serializedCustomers;
     } catch (error) {
-      throw new InternalServerErrorException('Failed to fetch customer');
+      if (error instanceof UnauthorizedException) {
+        throw error;
+      } else {
+        throw new InternalServerErrorException('Failed to fetch customer');
+      }
     }
   }
 
@@ -95,7 +107,6 @@ export class CustomerService {
           },
         },
       );
-
 
       if (response.status !== HttpStatus.CREATED) {
         throw new HttpException(
@@ -122,6 +133,7 @@ export class CustomerService {
               id: userId,
             },
           },
+
         },
       });
 

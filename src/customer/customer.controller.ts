@@ -23,6 +23,6 @@ export class CustomerController {
   async getCustomerById(@Param('id') id: number, @Req() req) {
     const userId = req.user.sub
     console.log(userId)
-    return this.customerService.getCustomerById(id);
+    return this.customerService.getCustomerById(id, userId);
   }
 }
