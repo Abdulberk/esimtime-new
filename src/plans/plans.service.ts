@@ -4,7 +4,7 @@ import axios from 'axios';
 import { ConfigService } from '@nestjs/config';
 import { SchedulerService } from 'src/scheduler/scheduler.service';
 import { EsimState, PlanStatus } from '@prisma/client';
-import { EsimResponse } from './interfaces/esim-response.interface';
+import { Esim, EsimResponse } from './interfaces/esim-response.interface';
 import { PlanResponse } from './interfaces/plan-response.interface';
 import { Cron, CronExpression } from '@nestjs/schedule';
 
@@ -211,6 +211,7 @@ export class PlansService {
         },
       });
     } catch (error) {
+      this.logger.error(error.response?.data?.message || error.message);
       throw new HttpException(
         `eSIM oluşturulamadı: ${error.response?.data?.message || error.message}`,
         HttpStatus.BAD_REQUEST,
@@ -230,6 +231,8 @@ export class PlansService {
         },
       );
 
+      console.log(esimResponse.data);
+
       if (esimResponse.status !== 200) {
         throw new HttpException(
           `eSIM doğrulanamadı: ${esimResponse.data.message}`,
@@ -237,16 +240,45 @@ export class PlansService {
         );
       }
 
-      const esimData = esimResponse.data.esim;
+      const esimData: Esim = esimResponse.data?.esim;
+
+      if (!esimData) {
+        throw new HttpException(
+          'eSIM verisi alınamadı',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
+      if (!esimData.customer_id) {
+        throw new HttpException(
+          'eSIM müşteri bilgisi bulunamadı',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
+      const customer = await this.databaseService.client.customer.findFirst({
+        where: { mayaId: esimData.customer_id },
+      });
+
+      console.log(customer)
+
+      if (!customer) {
+        throw new HttpException(
+          `Customer kaydı bulunamadı. Müşteri ID: ${esimData.customer_id}`,
+          HttpStatus.NOT_FOUND,
+        );
+      }
+
       return this.databaseService.client.esim.upsert({
         where: { iccid: existingEsimIccid },
         update: {
           status: EsimState.RELEASED,
           uid: esimData.uid,
           user: { connect: { id: userId } },
+          customer: { connect: { id: customer.id } },
         },
         create: {
-          customer: { connect: { mayaId: esimData?.customer_id } },
+          customer: { connect: { id: customer.id } },
           status: EsimState.RELEASED,
           iccid: esimData.iccid,
           uid: esimData.uid,
@@ -254,6 +286,7 @@ export class PlansService {
         },
       });
     } catch (error) {
+      this.logger.error(error.response?.data?.message || error.message);
       throw new HttpException(
         `eSIM doğrulanamadı: ${error.response?.data?.message || error.message}`,
         HttpStatus.BAD_REQUEST,
@@ -354,8 +387,8 @@ export class PlansService {
         balance: updatedUser.balance?.balance,
         startTime: plan.startTime,
         networkStatus: plan.networkStatus,
-        dataQuotaBytes: plan.dataQuotaBytes,
-        dataBytesRemaining: plan.dataBytesRemaining,
+        dataQuotaBytes: plan.dataQuotaBytes.toString(),
+        dataBytesRemaining: plan.dataBytesRemaining.toString(),
         countriesEnabled: plan.countriesEnabled,
         message: 'Plan successfully purchased and eSIM created.',
       };
