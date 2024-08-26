@@ -23,11 +23,16 @@ model User {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
  customer  Customer ?
+  tickets         Ticket[]         @relation("UserCreatedTickets")
+  ticketComments TicketComment[]
+   assignedTickets Ticket[]         @relation("UserAssignedTickets") 
+
+
 
   @@index([email])
   @@index([name])
-
   @@index([phone])
+  
 
 }
 
@@ -131,6 +136,60 @@ model Plan {
 
 }
 
+model Ticket {
+
+  id        Int       @id @default(autoincrement())
+  title     String
+  content   String
+  status    TicketStatus @default(OPEN)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  priority   TicketPriority @default(LOW)
+  closedAt   DateTime ?
+  userId      Int
+  user        User      @relation("UserCreatedTickets", fields: [userId], references: [id])
+  ticketComments  TicketComment[]
+  assignedTo  Int?
+  assignedUser User?     @relation("UserAssignedTickets", fields: [assignedTo], references: [id])
+
+
+  @@index([status])
+  @@index([priority])
+  @@index([userId])
+  @@index([title])
+  @@index([content])
+  @@index([assignedTo])
+
+
+}
+
+model TicketComment {
+  id        Int       @id @default(autoincrement())
+  comment   String
+  createdAt DateTime  @default(now())
+  ticketId  Int
+  ticket    Ticket    @relation(fields: [ticketId], references: [id])
+  userId    Int
+  user      User      @relation(fields: [userId], references: [id])
+  
+
+  @@index([ticketId])
+  @@index([userId])
+}
+
+
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum TicketStatus {
+  OPEN
+  CLOSED
+  IN_PROGRESS
+}
 
 model ProductTemplate {
 
