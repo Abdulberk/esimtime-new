@@ -14,6 +14,7 @@ import { SchedulerModule } from './scheduler/scheduler.module';
 import { EsimModule } from './esim/esim.module';
 import { AccessModule } from '@app/common/access-control/access.module';
 import { CustomerModule } from './customer/customer.module';
+import { TicketModule } from './ticket/ticket.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { CustomerModule } from './customer/customer.module';
     EsimModule,
     AccessModule,
     CustomerModule,
+    TicketModule,
   ],
   controllers: [AppController],
   providers: [AppService],
