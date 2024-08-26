@@ -52,7 +52,6 @@ export class CustomerService {
 
   async getCustomerById(id: number, userId: number): Promise<Customer> {
     try {
- 
       const customer = await this.databaseService.client.customer.findFirst({
         where: { id: Number(id), userId: userId },
         include: {
@@ -133,7 +132,6 @@ export class CustomerService {
               id: userId,
             },
           },
-
         },
       });
 

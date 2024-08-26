@@ -15,6 +15,7 @@ import { EsimModule } from './esim/esim.module';
 import { AccessModule } from '@app/common/access-control/access.module';
 import { CustomerModule } from './customer/customer.module';
 import { TicketModule } from './ticket/ticket.module';
+import { RedisModule } from '@app/common/redis/redis.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { TicketModule } from './ticket/ticket.module';
     AccessModule,
     CustomerModule,
     TicketModule,
+    RedisModule,
   ],
   controllers: [AppController],
   providers: [AppService],

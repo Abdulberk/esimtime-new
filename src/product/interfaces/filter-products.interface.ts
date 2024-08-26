@@ -3,4 +3,3 @@ export enum TemplateType {
   REGIONAL = 'regional',
   WORLDWIDE = 'worldwide',
 }
-

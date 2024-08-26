@@ -1,4 +1,12 @@
-import { Controller, Post, Body, UseGuards, Get, Query, ValidationPipe } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Body,
+  UseGuards,
+  Get,
+  Query,
+  ValidationPipe,
+} from '@nestjs/common';
 import { ProductService } from './product.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { CreateProductTemplateDTO } from './dto/create-product.dto';

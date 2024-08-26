@@ -260,7 +260,7 @@ export class PlansService {
         where: { mayaId: esimData.customer_id },
       });
 
-      console.log(customer)
+      console.log(customer);
 
       if (!customer) {
         throw new HttpException(
