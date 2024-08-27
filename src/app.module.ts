@@ -33,7 +33,7 @@ import { RedisModule } from '@app/common/redis/redis.module';
     AccessModule,
     CustomerModule,
     TicketModule,
-    RedisModule,
+    /*RedisModule*/
   ],
   controllers: [AppController],
   providers: [AppService],
