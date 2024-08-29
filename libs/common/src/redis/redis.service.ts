@@ -3,9 +3,6 @@ import { Redis } from 'ioredis';
 import { ConfigService } from '@nestjs/config';
 import { RedisRepository } from './redis.repository';
 
-
-
-
 const oneDayInSeconds = 60 * 60 * 24;
 const tenMinutesInSeconds = 60 * 10;
 const fiveMinutesInSeconds = 60 * 5;
@@ -15,9 +12,6 @@ export class RedisService {
   constructor(
     @Inject(RedisRepository) private readonly redisRepository: RedisRepository,
   ) {}
-
- 
-
 
   getClient(): Redis {
     return this.redisRepository.getClient();

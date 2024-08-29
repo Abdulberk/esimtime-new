@@ -16,6 +16,7 @@ import { AccessModule } from '@app/common/access-control/access.module';
 import { CustomerModule } from './customer/customer.module';
 import { TicketModule } from './ticket/ticket.module';
 import { RedisModule } from '@app/common/redis/redis.module';
+import { NotificationModule } from './notification/notification.module';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { RedisModule } from '@app/common/redis/redis.module';
     AccessModule,
     CustomerModule,
     TicketModule,
+    NotificationModule,
     /*RedisModule*/
   ],
   controllers: [AppController],

@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import {
+  Role,
   Ticket,
   TicketComment,
   TicketPriority,
@@ -49,6 +50,15 @@ export class TicketService {
     }
   }
 
+  private async isUserAdmin(userId: number): Promise<boolean> {
+    const user = await this.databaseService.client.user.findUnique({
+      where: { id: userId },
+      select: { role: true },
+    });
+
+    return user?.role === Role.ADMIN;
+  }
+
   async updateTicketStatus(
     ticketId: number,
     status: TicketStatus,
@@ -96,15 +106,17 @@ export class TicketService {
         },
       });
     } catch (error) {
-      if (error instanceof NotFoundException) {
+      if (
+        error instanceof NotFoundException ||
+        error instanceof UnauthorizedException
+      ) {
         throw error;
       }
       throw new InternalServerErrorException(
-        'Failed to create ticket comment.',
+        error.message || 'Failed to create ticket comment.',
       );
     }
   }
-
   async getTicketById(ticketId: number, userId: number): Promise<Ticket> {
     try {
       return await this.databaseService.client.ticket.findUnique({
@@ -119,4 +131,3 @@ export class TicketService {
     }
   }
 }
-

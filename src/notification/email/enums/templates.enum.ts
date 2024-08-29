@@ -1,0 +1,8 @@
+export enum EmailTemplates {
+  FORGOT_PASSWORD = 'forgot-password',
+  VERIFY_EMAIL = 'verify-email',
+  VERIFY_PHONE = 'verify-phone',
+  RESET_PASSWORD = 'reset-password',
+  WELCOME = 'welcome',
+
+}
