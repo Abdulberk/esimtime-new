@@ -4,5 +4,4 @@ export enum EmailTemplates {
   VERIFY_PHONE = 'verify-phone',
   RESET_PASSWORD = 'reset-password',
   WELCOME = 'welcome',
-
 }

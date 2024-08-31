@@ -6,5 +6,6 @@ import { JwtService } from '@nestjs/jwt';
 @Module({
   providers: [CustomerService, JwtService],
   controllers: [CustomerController],
+  exports: [CustomerService],
 })
 export class CustomerModule {}

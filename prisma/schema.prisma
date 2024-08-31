@@ -25,8 +25,8 @@ model User {
  customer  Customer ?
   tickets         Ticket[]         @relation("UserCreatedTickets")
   ticketComments TicketComment[]
-
-
+  isEmailVerified Boolean @default(false)
+  otpSecret String ?
 
 
   @@index([email])

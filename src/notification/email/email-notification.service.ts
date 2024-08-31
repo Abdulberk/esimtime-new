@@ -21,8 +21,7 @@ export class EmailService {
       to: to,
       subject: subject,
       template: `${template}`,
-      context: context
+      context: context,
     });
   }
-
 }

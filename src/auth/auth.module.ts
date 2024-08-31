@@ -2,12 +2,18 @@ import { Module } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { UserModule } from 'src/user/user.module';
-import { JwtService } from '@nestjs/jwt';
-import { CustomerService } from 'src/customer/customer.service';
+import { JwtModule } from '@nestjs/jwt';
+import { NotificationModule } from 'src/notification/notification.module';
+import { CustomerModule } from 'src/customer/customer.module';
 
 @Module({
-  imports: [UserModule],
+  imports: [
+    UserModule,
+    NotificationModule,
+    CustomerModule,
+    JwtModule.register({}),
+  ],
   controllers: [AuthController],
-  providers: [AuthService, JwtService, CustomerService],
+  providers: [AuthService],
 })
 export class AuthModule {}

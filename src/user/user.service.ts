@@ -46,6 +46,21 @@ export class UserService {
     }
   }
 
+  async update(
+    id: number,
+    updateUserDto: Prisma.UserUpdateInput,
+  ): Promise<Partial<User>> {
+    const updatedProfile = await this.databaseService.client.user.update({
+      where: {
+        id: id,
+      },
+      data: updateUserDto,
+    });
+
+    const { password, ...result } = updatedProfile;
+    return result;
+  }
+
   async updateUserRole(userId: number, role: Role): Promise<User> {
     return this.databaseService.client.user.update({
       where: { id: userId },
