@@ -9,10 +9,48 @@ import axios from 'axios';
 import { ConfigService } from '@nestjs/config';
 import { CreateEsimDto } from './dto/create-esim.dto';
 import { SendSMSDto } from './dto/send-sms.dto';
+import { DatabaseService } from 'src/database/database.service';
 
 @Injectable()
 export class EsimService {
-  constructor(private configService: ConfigService) {}
+  constructor(
+    private configService: ConfigService,
+    private databaseService: DatabaseService,
+  ) {}
+
+
+  getInstallationInfo(): string {
+    const installationInfo = `
+    *Installation Information:*
+
+    *📷 QR Code Installation*
+
+    • *Scan the QR code* with the Camera app\\.
+    • *Follow the prompts* on the screen to add a new Data Plan\\.
+
+    *🍏 Apple iOS Devices*
+
+    • Once complete, go to *Settings \\> Cellular*\\.
+    • Select the new eSIM plan under *Cellular Data Plans*, and set *Data Roaming to ON*\\.
+
+    *🤖 Android Devices*
+
+    • Once complete, go to *Settings \\> Network and Internet*\\.
+    • *Turn on Data Roaming*\\.
+    • Set the *eSIM as the Mobile Data SIM*\\.
+
+    *💡 Tips & Reminders*
+
+    • Set the *eSIM plan* as your cellular data plan when you arrive at your destination\\. Find this in *Settings \\> Cellular Data \\> Cellular Data*\\.
+    • *Turn off Data Roaming* on your main SIM card to avoid any unexpected charges\\.
+    • Disable *iCloud Sync, Google Photos*, or any apps that use background data, to conserve your data\\.
+    `;
+
+    return installationInfo;
+}
+
+
+
 
   async createEsim(createEsimDto: CreateEsimDto) {
     try {
@@ -82,6 +120,20 @@ export class EsimService {
       throw new InternalServerErrorException(
         `Bilinmeyen bir hata oluştu: ${error.message}`,
       );
+    }
+  }
+
+  async findByIccid(iccid: string): Promise<any> {
+    try {
+      const esim = await this.databaseService.client.esim.findUnique({
+        where: {
+          iccid,
+        },
+      });
+
+      return esim;
+    } catch (error) {
+      throw new Error(error.message);
     }
   }
 }

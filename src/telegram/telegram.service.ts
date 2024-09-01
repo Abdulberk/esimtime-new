@@ -1,0 +1,119 @@
+import { Injectable, LoggerService } from '@nestjs/common';
+import { Ctx, On, Start, Update, Hears } from 'nestjs-telegraf';
+import { EsimService } from 'src/esim/esim.service';
+import { Context as TelegrafContext } from 'telegraf';
+import { PlansService } from 'src/plans/plans.service';
+import { Plan } from '@prisma/client';
+import { ProductService } from 'src/product/product.service';
+
+interface MyContext extends TelegrafContext {
+  match: RegExpExecArray | null;
+}
+
+@Update()
+@Injectable()
+export class TelegramService {
+  constructor(
+    private readonly planService: PlansService,
+    private readonly esimService: EsimService,
+    private readonly productService: ProductService,
+  ) {}
+  @Start()
+  async start(@Ctx() ctx: MyContext) {
+    await ctx.reply(
+      'Welcome to the eSIM Bot! Use /help to see available commands.',
+    );
+  }
+
+  @Hears('/help')
+  async help(@Ctx() ctx: MyContext) {
+    await ctx.reply(
+      `/start - Start the bot
+/help - Get help
+/echo [message] - Echoes your message
+/getdata [ICCID] [planId] - Returns remaining data for a plan
+/price - Returns the price of a plan
+/instinfo - Returns installation information`,
+    );
+  }
+
+  @Hears(/\/echo (.+)/)
+  async echo(@Ctx() ctx: MyContext) {
+    const message = ctx.match ? ctx.match[1] : '';
+    await ctx.reply(message);
+  }
+
+  @Hears(/\/getdata (\S+)(?: (\S+))?/)
+  async getData(@Ctx() ctx: MyContext) {
+    const iccid = ctx.match ? ctx.match[1] : '';
+    const planId = ctx.match ? ctx.match[2] : '';
+
+    const esim = await this.esimService.findByIccid(iccid);
+    if (!esim) {
+      await ctx.reply('ICCID not found');
+      return;
+    }
+
+    if (planId) {
+      const plan = await this.planService.findPlanByEsimIdAndPlanId(
+        esim.id,
+        planId,
+      );
+      if (!plan) {
+        await ctx.reply('Plan not found');
+        return;
+      }
+
+      const formattedPlan = this.formatPlanData(plan);
+      await ctx.reply(formattedPlan);
+    } else {
+      const plans = await this.planService.findPlansByEsimId(esim.id);
+      if (plans.length === 0) {
+        await ctx.reply('No plans found for this ICCID');
+        return;
+      }
+
+      const formattedPlans = plans
+        .map(this.formatPlanData.bind(this))
+        .join('\n\n');
+      await ctx.reply(`<pre>${formattedPlans}</pre>`, { parse_mode: 'HTML' });
+    }
+  }
+
+  @Hears(/\/price (\S+)/)
+  async getPrice(@Ctx() ctx: MyContext) {
+    const productId = ctx.match ? ctx.match[1] : '';
+
+    try {
+      const product = await this.productService.getProductById(
+        Number(productId),
+      );
+      if (!product) {
+        await ctx.reply('Product not found');
+        return;
+      }
+
+      const price = product.price;
+      await ctx.reply(`
+        Product: ${product.templateName}
+        Price: ${price} USD`);
+    } catch (error) {
+      await ctx.reply(`Error: ${error.message}`);
+    }
+  }
+
+
+  @Hears(/\/instinfo/)
+  async getInstallationInfo(@Ctx() ctx: MyContext) {
+    const installationInfo =  this.esimService.getInstallationInfo();
+    await ctx.reply(installationInfo, { parse_mode: 'MarkdownV2' });
+  }
+
+  private formatPlanData(plan: Plan): string {
+    return `Plan ID: ${plan.id}\nRemaining data: ${plan.dataBytesRemaining} bytes (${this.dataInMb(Number(plan.dataBytesRemaining))} MB) of ${plan.dataQuotaBytes} bytes (${this.dataInMb(Number(plan.dataQuotaBytes))} MB)`;
+  }
+
+  private dataInMb(data: number): string {
+    return (data / 1024 / 1024).toFixed(2);
+  }
+}

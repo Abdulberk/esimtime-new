@@ -6,5 +6,6 @@ import { JwtService } from '@nestjs/jwt';
 @Module({
   controllers: [EsimController],
   providers: [EsimService, JwtService],
+  exports: [EsimService],
 })
 export class EsimModule {}

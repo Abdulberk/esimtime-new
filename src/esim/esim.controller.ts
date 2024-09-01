@@ -6,6 +6,7 @@ import { Role } from '@prisma/client';
 import { RoleGuard } from 'src/auth/guards/role.guard';
 import { Roles } from 'src/auth/decorators/role.decorator';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { FindEsimByIccidDto } from './dto/find-by-iccid.dto';
 @Controller('esim')
 export class EsimController {
   constructor(private readonly esimService: EsimService) {}
@@ -18,5 +19,11 @@ export class EsimController {
   @Post('send-sms')
   async sendSMS(@Body() SendSMSDto: SendSMSDto) {
     return this.esimService.sendSMS(SendSMSDto);
+  }
+
+  @Get('find-by-iccid')
+  async findByIccid(@Body() findEsimByIccidDto: FindEsimByIccidDto) {
+    const { iccid } = findEsimByIccidDto;
+    return this.esimService.findByIccid(iccid);
   }
 }

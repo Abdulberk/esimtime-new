@@ -17,6 +17,7 @@ import { CustomerModule } from './customer/customer.module';
 import { TicketModule } from './ticket/ticket.module';
 import { RedisModule } from '@app/common/redis/redis.module';
 import { NotificationModule } from './notification/notification.module';
+import { TelegramModule } from './telegram/telegram.module';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { NotificationModule } from './notification/notification.module';
     CustomerModule,
     TicketModule,
     NotificationModule,
+    TelegramModule,
     /*RedisModule*/
   ],
   controllers: [AppController],

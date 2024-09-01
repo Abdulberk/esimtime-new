@@ -8,5 +8,6 @@ import { SchedulerService } from 'src/scheduler/scheduler.service';
 @Module({
   providers: [PlansService, DatabaseService, JwtService, SchedulerService],
   controllers: [PlansController],
+  exports: [PlansService],
 })
 export class PlansModule {}

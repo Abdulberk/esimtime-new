@@ -21,6 +21,7 @@ import {
 import { ChangePasswordResponse } from './interfaces/change-password-response.interface';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { TokenPayload } from './interfaces/token-payload.interface';
 
 @Injectable()
 export class AuthService {
@@ -76,7 +77,7 @@ export class AuthService {
 
     let updatedUser: Partial<User> = {};
 
-    const payload = this.jwtService.verify(token, {
+    const payload: TokenPayload = this.jwtService.verify(token, {
       secret: this.configService.get('EMAIL_VERIFY_SECRET'),
     });
 
@@ -164,7 +165,7 @@ export class AuthService {
 
   async resetPassword(resetToken: string, newPassword: string) {
     try {
-      const payload = this.jwtService.verify(resetToken, {
+      const payload: TokenPayload = this.jwtService.verify(resetToken, {
         secret: this.configService.get('JWT_RESET_SECRET'),
       });
 
@@ -192,9 +193,12 @@ export class AuthService {
 
   async refreshToken(refreshTokenDto: { refreshToken: string }) {
     try {
-      const payload = this.jwtService.verify(refreshTokenDto.refreshToken, {
-        secret: this.configService.get('JWT_REFRESH_SECRET'),
-      });
+      const payload: TokenPayload = this.jwtService.verify(
+        refreshTokenDto.refreshToken,
+        {
+          secret: this.configService.get('JWT_REFRESH_SECRET'),
+        },
+      );
 
       const user = await this.userService.findById(payload.sub);
 

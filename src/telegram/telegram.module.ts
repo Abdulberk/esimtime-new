@@ -1,0 +1,27 @@
+import { Module } from '@nestjs/common';
+import { TelegrafModule } from 'nestjs-telegraf';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { TelegramService } from './telegram.service';
+import { PlansModule } from 'src/plans/plans.module';
+import { EsimModule } from 'src/esim/esim.module';
+import { ProductModule } from 'src/product/product.module';
+
+
+@Module({
+  imports: [
+    PlansModule,
+    EsimModule,
+    ConfigModule,
+    ProductModule,
+    TelegrafModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        token: configService.get<string>('TELEGRAM_BOT_TOKEN'),
+      }),
+    }),
+  ],
+  providers: [TelegramService],
+  exports: [TelegramService],
+})
+export class TelegramModule {}

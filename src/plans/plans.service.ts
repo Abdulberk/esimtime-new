@@ -3,7 +3,7 @@ import { DatabaseService } from 'src/database/database.service';
 import axios from 'axios';
 import { ConfigService } from '@nestjs/config';
 import { SchedulerService } from 'src/scheduler/scheduler.service';
-import { EsimState, PlanStatus } from '@prisma/client';
+import { EsimState, Plan, PlanStatus } from '@prisma/client';
 import { Esim, EsimResponse } from './interfaces/esim-response.interface';
 import { PlanResponse } from './interfaces/plan-response.interface';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -128,6 +128,7 @@ export class PlansService {
 
       return planTypeData;
     } catch (error) {
+      this.logger.error('Error in fetchPlanType:', error.message);
       throw new HttpException(
         `Plan Type doğrulanamadı: ${error.response?.data?.message || error.message}`,
         HttpStatus.BAD_REQUEST,
@@ -211,11 +212,22 @@ export class PlansService {
         },
       });
     } catch (error) {
-      this.logger.error(error.response?.data?.message || error.message);
-      throw new HttpException(
-        `eSIM oluşturulamadı: ${error.response?.data?.message || error.message}`,
-        HttpStatus.BAD_REQUEST,
-      );
+      if (axios.isAxiosError(error)) {
+        this.logger.error(
+          'Axios error in createEsim:',
+          error.response?.data || error.message,
+        );
+        throw new HttpException(
+          `eSIM oluşturulamadı: ${error.response?.data || error.message}`,
+          HttpStatus.BAD_REQUEST,
+        );
+      } else {
+        this.logger.error('Unexpected error in createEsim:', error.message);
+        throw new HttpException(
+          `eSIM oluşturulamadı: ${error.message}`,
+          HttpStatus.BAD_REQUEST,
+        );
+      }
     }
   }
 
@@ -440,6 +452,38 @@ export class PlansService {
     return user.balance.balance;
   }
 
+  async findPlanByEsimId(esimId: number) {
+    const plan = await this.databaseService.client.plan.findUnique({
+      where: { esimId },
+      include: {
+        esim: true,
+      },
+    });
+
+    return plan;
+  }
+
+  async findPlanByEsimIdAndPlanId(
+    esimId: number,
+    planId: string,
+  ): Promise<Plan | null> {
+    return this.databaseService.client.plan.findFirst({
+      where: { esimId, id: planId },
+    });
+  }
+
+  async findPlansByEsimId(esimId: number): Promise<Plan[]> {
+    return this.databaseService.client.plan.findMany({
+      where: { esimId },
+    });
+  }
+
+
+  async findPlanByPlanId(planId: string): Promise<Plan | null> {
+    return this.databaseService.client.plan.findFirst({
+      where: { id: planId },
+    });
+  }
   @Cron(CronExpression.EVERY_HOUR)
   async syncPlanData() {
     this.logger.log('Starting plan data sync process...');
