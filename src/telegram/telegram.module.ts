@@ -5,7 +5,7 @@ import { TelegramService } from './telegram.service';
 import { PlansModule } from 'src/plans/plans.module';
 import { EsimModule } from 'src/esim/esim.module';
 import { ProductModule } from 'src/product/product.module';
-
+import { OtpModule } from 'src/otp/otp.module';
 
 @Module({
   imports: [
@@ -13,6 +13,7 @@ import { ProductModule } from 'src/product/product.module';
     EsimModule,
     ConfigModule,
     ProductModule,
+    OtpModule,
     TelegrafModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

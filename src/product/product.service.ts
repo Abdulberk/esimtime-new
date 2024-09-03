@@ -156,7 +156,6 @@ export class ProductService {
     return null;
   }
 
-
   async getProductById(id: number) {
     return this.databaseService.client.productTemplate.findUnique({
       where: { id },

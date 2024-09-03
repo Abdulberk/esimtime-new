@@ -2,11 +2,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import { ConfigService } from '@nestjs/config';
 import { RedisRepository } from './redis.repository';
+import { RedisPrefixEnum } from './enums/redis-prefix.enum';
 
-const oneDayInSeconds = 60 * 60 * 24;
-const tenMinutesInSeconds = 60 * 10;
-const fiveMinutesInSeconds = 60 * 5;
-
+const OTP_EXPIRATION_TIME = 300;
 @Injectable()
 export class RedisService {
   constructor(
@@ -26,5 +24,40 @@ export class RedisService {
     handler: (message: string) => void,
   ): Promise<void> {
     await this.redisRepository.subscribe(channel, handler);
+  }
+
+  async storeOtp(phone: string, otp: string): Promise<void> {
+    await this.redisRepository.set(RedisPrefixEnum.OTP, phone, otp);
+    await this.redisRepository.expire(
+      RedisPrefixEnum.OTP,
+      phone,
+      OTP_EXPIRATION_TIME,
+    );
+  }
+
+  async getOtp(phone: string): Promise<string | null> {
+    return this.redisRepository.get(RedisPrefixEnum.OTP, phone);
+  }
+
+  async deleteOtp(phone: string): Promise<void> {
+    await this.redisRepository.delete(RedisPrefixEnum.OTP, phone);
+  }
+
+  async set(
+    key: string,
+    value: string,
+    expiryInSeconds?: number,
+  ): Promise<void> {
+    await this.redisRepository.set(key, value, expiryInSeconds);
+  }
+
+
+  async get(key: string): Promise<string | null> {
+    return await this.redisRepository.get(key);
+  }
+
+ 
+  async delete(key: string): Promise<void> {
+    await this.redisRepository.delete(key);
   }
 }

@@ -18,6 +18,7 @@ import { TicketModule } from './ticket/ticket.module';
 import { RedisModule } from '@app/common/redis/redis.module';
 import { NotificationModule } from './notification/notification.module';
 import { TelegramModule } from './telegram/telegram.module';
+import { OtpModule } from './otp/otp.module';
 
 @Module({
   imports: [
@@ -37,7 +38,8 @@ import { TelegramModule } from './telegram/telegram.module';
     TicketModule,
     NotificationModule,
     TelegramModule,
-    /*RedisModule*/
+    OtpModule,
+    RedisModule
   ],
   controllers: [AppController],
   providers: [AppService],

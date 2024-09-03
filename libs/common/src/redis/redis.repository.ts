@@ -86,6 +86,8 @@ export class RedisRepository implements OnModuleDestroy {
     });
   }
 
+  
+
   async unsubscribe(channel: string): Promise<void> {
     await this.redisClient.unsubscribe(channel);
   }

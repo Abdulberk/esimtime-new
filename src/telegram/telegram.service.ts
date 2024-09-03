@@ -5,6 +5,7 @@ import { Context as TelegrafContext } from 'telegraf';
 import { PlansService } from 'src/plans/plans.service';
 import { Plan } from '@prisma/client';
 import { ProductService } from 'src/product/product.service';
+import { OtpService } from 'src/otp/otp.service';
 
 interface MyContext extends TelegrafContext {
   match: RegExpExecArray | null;
@@ -13,10 +14,12 @@ interface MyContext extends TelegrafContext {
 @Update()
 @Injectable()
 export class TelegramService {
+  private verificationCodes = new Map<string, string>();
   constructor(
     private readonly planService: PlansService,
     private readonly esimService: EsimService,
     private readonly productService: ProductService,
+    private readonly otpService: OtpService,
   ) {}
   @Start()
   async start(@Ctx() ctx: MyContext) {
@@ -25,15 +28,51 @@ export class TelegramService {
     );
   }
 
+  @Hears(/\/authenticate (\S+)/)
+  async authenticate(@Ctx() ctx: MyContext) {
+    const phone = ctx.match ? ctx.match[1] : '';
+
+    if (!phone) {
+      await ctx.reply('Please provide a valid phone number.');
+      return;
+    }
+
+    try {
+      await this.otpService.sendOtp(phone); 
+      await ctx.reply(
+        `An OTP has been sent to your phone number: ${phone}. Please enter the OTP using /verify [otp] command.`,
+      );
+    } catch (error) {
+      await ctx.reply('Failed to send OTP. Please try again.');
+    }
+  }
+
+ 
+  @Hears(/\/verify (\d+)/)
+  async verifyOtp(@Ctx() ctx: MyContext) {
+    const inputOtp = ctx.match ? ctx.match[1] : '';
+    const phone = ""; 
+
+    const isValid = await this.otpService.verifyOtpByPhone(phone, inputOtp);
+    if (isValid) {
+      await ctx.reply('Your phone number is successfully verified!');
+      
+    } else {
+      await ctx.reply('Invalid OTP. Please try again.');
+    }
+  }
+
   @Hears('/help')
   async help(@Ctx() ctx: MyContext) {
     await ctx.reply(
       `/start - Start the bot
-/help - Get help
-/echo [message] - Echoes your message
-/getdata [ICCID] [planId] - Returns remaining data for a plan
-/price - Returns the price of a plan
-/instinfo - Returns installation information`,
+      /help - Get help
+      /echo [message] - Echoes your message
+      /getdata [ICCID] [planId] - Returns remaining data for a plan
+      /price - Returns the price of a plan
+      /instinfo - Returns installation information
+      /authenticate [phone] - Sends an OTP to the phone number
+      `,
     );
   }
 
@@ -102,10 +141,9 @@ export class TelegramService {
     }
   }
 
-
   @Hears(/\/instinfo/)
   async getInstallationInfo(@Ctx() ctx: MyContext) {
-    const installationInfo =  this.esimService.getInstallationInfo();
+    const installationInfo = this.esimService.getInstallationInfo();
     await ctx.reply(installationInfo, { parse_mode: 'MarkdownV2' });
   }
 
