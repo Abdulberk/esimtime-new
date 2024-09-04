@@ -1,3 +1,4 @@
 export enum RedisPrefixEnum {
-    OTP = 'OTP',
-  }
+  OTP = 'OTP',
+  SESSION = 'SESSION',
+}

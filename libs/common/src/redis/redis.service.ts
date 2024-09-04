@@ -1,6 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Redis } from 'ioredis';
-import { ConfigService } from '@nestjs/config';
 import { RedisRepository } from './redis.repository';
 import { RedisPrefixEnum } from './enums/redis-prefix.enum';
 
@@ -44,20 +43,54 @@ export class RedisService {
   }
 
   async set(
+    prefix: string,
     key: string,
     value: string,
     expiryInSeconds?: number,
   ): Promise<void> {
-    await this.redisRepository.set(key, value, expiryInSeconds);
+    await this.redisRepository.set(prefix, key, value);
+    if (expiryInSeconds) {
+      await this.redisRepository.expire(prefix, key, expiryInSeconds);
+    }
   }
 
-
-  async get(key: string): Promise<string | null> {
-    return await this.redisRepository.get(key);
+  async get(prefix: string, key: string): Promise<string | null> {
+    return await this.redisRepository.get(prefix, key);
   }
 
- 
-  async delete(key: string): Promise<void> {
-    await this.redisRepository.delete(key);
+  async delete(prefix: string, key: string): Promise<void> {
+    await this.redisRepository.delete(prefix, key);
+  }
+
+  async setSession(
+    telegramUserId: number,
+    sessionData: any,
+    expiryInSeconds = 1800,
+  ): Promise<void> {
+    const sessionKey = `session:user:${telegramUserId}`;
+    await this.redisRepository.set(
+      RedisPrefixEnum.SESSION,
+      sessionKey,
+      JSON.stringify(sessionData),
+    );
+    await this.redisRepository.expire(
+      RedisPrefixEnum.SESSION,
+      sessionKey,
+      expiryInSeconds,
+    );
+  }
+
+  async getSession(telegramUserId: number): Promise<any | null> {
+    const sessionKey = `session:user:${telegramUserId}`;
+    const sessionData = await this.redisRepository.get(
+      RedisPrefixEnum.SESSION,
+      sessionKey,
+    );
+    return sessionData ? JSON.parse(sessionData) : null;
+  }
+
+  async deleteSession(telegramUserId: number): Promise<void> {
+    const sessionKey = `session:user:${telegramUserId}`;
+    await this.redisRepository.delete(RedisPrefixEnum.SESSION, sessionKey);
   }
 }

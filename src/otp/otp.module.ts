@@ -8,7 +8,6 @@ import { NotificationModule } from 'src/notification/notification.module';
 import { UserModule } from 'src/user/user.module';
 import { RedisModule } from '@app/common/redis/redis.module';
 
-
 @Module({
   imports: [
     RedisModule,

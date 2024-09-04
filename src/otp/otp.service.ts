@@ -31,18 +31,13 @@ export class OtpService {
     });
   }
 
-
   async sendOtp(phone: string, telegramUserId: number) {
     const secret = speakeasy.generateSecret({ length: 20 });
     const otp = this.generateOtp(secret.base32);
 
     try {
       await this.redisService.storeOtp(phone, otp);
-      await this.redisService.set(
-        'otp',
-        `user:${telegramUserId}:phone`,
-        phone,
-      );
+      await this.redisService.set('otp', `user:${telegramUserId}:phone`, phone);
 
       const payload: NotificationPayloadDto = {
         recipient: phone,

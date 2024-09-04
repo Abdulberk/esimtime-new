@@ -472,6 +472,12 @@ export class PlansService {
     });
   }
 
+  async findPlansByPhoneNumber(phone: string): Promise<Plan[]> {
+    return this.databaseService.client.plan.findMany({
+      where: { user: { phone } },
+    });
+  }
+
   async findPlansByEsimId(esimId: number): Promise<Plan[]> {
     return this.databaseService.client.plan.findMany({
       where: { esimId },

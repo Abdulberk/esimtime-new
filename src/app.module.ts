@@ -39,7 +39,7 @@ import { OtpModule } from './otp/otp.module';
     NotificationModule,
     TelegramModule,
     OtpModule,
-    RedisModule
+    RedisModule,
   ],
   controllers: [AppController],
   providers: [AppService],
