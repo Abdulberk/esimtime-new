@@ -85,7 +85,6 @@ export class TelegramService {
       await ctx.reply('Failed to send OTP. Please try again.');
     }
   }
-  
 
   @Hears(/\/verify (\d+)/)
   async verifyOtp(@Ctx() ctx: MyContext) {
