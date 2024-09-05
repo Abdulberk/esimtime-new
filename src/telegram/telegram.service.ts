@@ -3,10 +3,11 @@ import { Ctx, On, Start, Update, Hears } from 'nestjs-telegraf';
 import { EsimService } from 'src/esim/esim.service';
 import { Context as TelegrafContext } from 'telegraf';
 import { PlansService } from 'src/plans/plans.service';
-import { Plan } from '@prisma/client';
+import { Esim, Plan } from '@prisma/client';
 import { ProductService } from 'src/product/product.service';
 import { OtpService } from 'src/otp/otp.service';
 import { RedisService } from '@app/common/redis/redis.service';
+import { UserService } from 'src/user/user.service';
 
 interface MyContext extends TelegrafContext {
   match: RegExpExecArray | null;
@@ -22,6 +23,7 @@ export class TelegramService {
     private readonly productService: ProductService,
     private readonly otpService: OtpService,
     private readonly redisService: RedisService,
+    private readonly userService: UserService,
   ) {}
 
   private async renewSession(ctx: MyContext): Promise<void> {
@@ -85,7 +87,6 @@ export class TelegramService {
       await ctx.reply('Failed to send OTP. Please try again.');
     }
   }
-  
 
   @Hears(/\/verify (\d+)/)
   async verifyOtp(@Ctx() ctx: MyContext) {
@@ -200,6 +201,10 @@ export class TelegramService {
     return `Plan ID: ${plan.id}\nRemaining data: ${plan.dataBytesRemaining} bytes (${this.dataInMb(Number(plan.dataBytesRemaining))} MB) of ${plan.dataQuotaBytes} bytes (${this.dataInMb(Number(plan.dataQuotaBytes))} MB)`;
   }
 
+  private formatEsimData(esim: Esim): string {
+    return `ICCID: ${esim.iccid}\nStatus: ${esim.status}`;
+  }
+
   private dataInMb(data: number): string {
     return (data / 1024 / 1024).toFixed(2);
   }
@@ -244,6 +249,80 @@ export class TelegramService {
     }
 
     await ctx.reply(`<pre>${formattedPlans}</pre>`, { parse_mode: 'HTML' });
+  }
+
+  @Hears(/\/getmyesims/)
+  async getMyEsims(@Ctx() ctx: MyContext) {
+    const telegramUserId = ctx.from?.id;
+    if (!telegramUserId) {
+      await ctx.reply('Unable to verify user.');
+      return;
+    }
+
+    const isUserValid = await this.isUserAuthenticated(ctx);
+    if (!isUserValid) {
+      return;
+    }
+
+    const session = await this.redisService.getSession(telegramUserId);
+
+    if (!session) {
+      await ctx.reply(
+        'Session expired or not found. Please authenticate again using /authenticate [phone].',
+      );
+      return;
+    }
+
+    const phone = session.phone;
+
+    const getEsims = await this.esimService.findEsimsByPhoneNumber(phone);
+    if (!getEsims) {
+      await ctx.reply('No eSIMs found for this user');
+      return;
+    }
+
+    const formattedEsims = getEsims
+      .map(this.formatEsimData.bind(this))
+      .join('\n\n');
+
+    if (!formattedEsims) {
+      await ctx.reply('No eSIMs to display.');
+      return;
+    }
+  }
+
+  @Hears(/\/getbalance/)
+  async getBalance(@Ctx() ctx: MyContext) {
+    const telegramUserId = ctx.from?.id;
+    if (!telegramUserId) {
+      await ctx.reply('Unable to verify user.');
+      return;
+    }
+
+    const isUserValid = await this.isUserAuthenticated(ctx);
+    if (!isUserValid) {
+      return;
+    }
+
+    const session = await this.redisService.getSession(telegramUserId);
+
+    if (!session) {
+      await ctx.reply(
+        'Session expired or not found. Please authenticate again using /authenticate [phone].',
+      );
+      return;
+    }
+
+    const phone = session.phone;
+
+    const getBalance = await this.userService.getBalanceByPhoneNumber(phone);
+
+    if (!getBalance) {
+      await ctx.reply('No balance found for this user');
+      return;
+    }
+
+    await ctx.reply(`Balance: ${getBalance} USD`);
   }
 
   private async sendAuthenticatedMenu(ctx: MyContext) {

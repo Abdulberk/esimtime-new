@@ -7,6 +7,7 @@ import { EsimModule } from 'src/esim/esim.module';
 import { ProductModule } from 'src/product/product.module';
 import { OtpModule } from 'src/otp/otp.module';
 import { RedisModule } from '@app/common/redis/redis.module';
+import { UserModule } from 'src/user/user.module';
 
 
 @Module({
@@ -17,6 +18,7 @@ import { RedisModule } from '@app/common/redis/redis.module';
     ProductModule,
     OtpModule,
     RedisModule,
+    UserModule,
     TelegrafModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

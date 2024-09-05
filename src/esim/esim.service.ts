@@ -10,6 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { CreateEsimDto } from './dto/create-esim.dto';
 import { SendSMSDto } from './dto/send-sms.dto';
 import { DatabaseService } from 'src/database/database.service';
+import { Esim } from '@prisma/client';
 
 @Injectable()
 export class EsimService {
@@ -132,4 +133,12 @@ export class EsimService {
       throw new Error(error.message);
     }
   }
+
+  async findEsimsByPhoneNumber(phone: string): Promise<Esim[]> {
+    return this.databaseService.client.esim.findMany({
+      where: { user: { phone } },
+    });
+  }
+
+
 }
