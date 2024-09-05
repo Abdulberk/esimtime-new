@@ -85,6 +85,7 @@ export class TelegramService {
       await ctx.reply('Failed to send OTP. Please try again.');
     }
   }
+  
 
   @Hears(/\/verify (\d+)/)
   async verifyOtp(@Ctx() ctx: MyContext) {
@@ -227,7 +228,6 @@ export class TelegramService {
 
     const phone = session.phone;
 
-  
     const getPlans = await this.planService.findPlansByPhoneNumber(phone);
     if (!getPlans) {
       await ctx.reply('No plans found for this user');
