@@ -478,7 +478,6 @@ export class PlansService {
     });
   }
 
-
   async findPlanByPlanId(planId: string): Promise<Plan | null> {
     return this.databaseService.client.plan.findFirst({
       where: { id: planId },

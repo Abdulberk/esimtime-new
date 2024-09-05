@@ -18,7 +18,6 @@ export class EsimService {
     private databaseService: DatabaseService,
   ) {}
 
-
   getInstallationInfo(): string {
     const installationInfo = `
     *Installation Information:*
@@ -47,10 +46,7 @@ export class EsimService {
     `;
 
     return installationInfo;
-}
-
-
-
+  }
 
   async createEsim(createEsimDto: CreateEsimDto) {
     try {

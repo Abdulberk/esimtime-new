@@ -102,10 +102,9 @@ export class TelegramService {
     }
   }
 
-
   @Hears(/\/instinfo/)
   async getInstallationInfo(@Ctx() ctx: MyContext) {
-    const installationInfo =  this.esimService.getInstallationInfo();
+    const installationInfo = this.esimService.getInstallationInfo();
     await ctx.reply(installationInfo, { parse_mode: 'MarkdownV2' });
   }
 
