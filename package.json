@@ -40,6 +40,7 @@
     "ioredis": "^5.4.1",
     "iso-3166-1-alpha-2": "^1.0.2",
     "joi": "^17.13.3",
+    "libphonenumber-js": "^1.11.7",
     "nestjs-telegraf": "^2.8.1",
     "nestjs-twilio": "^4.4.0",
     "node-cron": "^3.0.3",

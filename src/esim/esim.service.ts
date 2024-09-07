@@ -137,6 +137,7 @@ export class EsimService {
   async findEsimsByPhoneNumber(phone: string): Promise<Esim[]> {
     return this.databaseService.client.esim.findMany({
       where: { user: { phone } },
+      cacheStrategy: { ttl: 60 },
     });
   }
 }

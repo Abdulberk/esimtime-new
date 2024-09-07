@@ -28,6 +28,7 @@ export class UserService {
         data: {
           ...createUserDto,
           password: hashedPassword,
+          phone: createUserDto.phone,
           balance: {
             create: {
               balance: 0,

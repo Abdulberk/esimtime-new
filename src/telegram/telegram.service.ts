@@ -199,11 +199,14 @@ export class TelegramService {
   }
 
   private formatPlanData(plan: Plan): string {
-    return `Plan ID: ${plan.id}\nRemaining data: ${plan.dataBytesRemaining} bytes (${this.dataInMb(Number(plan.dataBytesRemaining))} MB) of ${plan.dataQuotaBytes} bytes (${this.dataInMb(Number(plan.dataQuotaBytes))} MB)`;
+    return `Plan ID: ${plan.id}\nRemaining data: ${plan.dataBytesRemaining} bytes (${this.dataInMb(Number(plan.dataBytesRemaining))} MB) of ${plan.dataQuotaBytes} bytes (${this.dataInMb(Number(plan.dataQuotaBytes))} MB)\n
+     Start Time: ${plan.startTime}\nEnd Time: ${plan.endTime}\nDate Activated: ${plan.dateActivated}\nNetwork Status: ${plan.networkStatus}\n
+    `;
   }
 
   private formatEsimData(esim: Esim): string {
-    return `ICCID: ${esim.iccid}\nStatus: ${esim.status}`;
+    return `ICCID: ${esim.iccid}\nStatus: ${esim.status}\nNetwork Status: ${esim.networkStatus}\nDate Assigned: ${esim.dateAssigned}\nEsim Region: ${esim.region}
+    `;
   }
 
   private dataInMb(data: number): string {
@@ -214,23 +217,24 @@ export class TelegramService {
   @Hears(/\/getmyplans/)
   async getMyPlans(@Ctx() ctx: MyContext) {
     const session = ctx.state.session;
-
     const phone = session.phone;
 
-    const getEsims = await this.esimService.findEsimsByPhoneNumber(phone);
-    if (!getEsims) {
-      await ctx.reply('No eSIMs found for this user');
+    const getPlans = await this.planService.findPlansByPhoneNumber(phone);
+    if (!getPlans) {
+      await ctx.reply('No plans found for this user');
       return;
     }
 
-    const formattedEsims = getEsims
-      .map(this.formatEsimData.bind(this))
+    const formattedPlans = getPlans
+      .map(this.formatPlanData.bind(this))
       .join('\n\n');
 
-    if (!formattedEsims) {
-      await ctx.reply('No eSIMs to display.');
+    if (!formattedPlans) {
+      await ctx.reply('No plans to display.');
       return;
     }
+
+    await ctx.reply(`<pre>${formattedPlans}</pre>`, { parse_mode: 'HTML' });
   }
 
   @UseGuards(AuthGuard)
@@ -254,8 +258,9 @@ export class TelegramService {
       await ctx.reply('No eSIMs to display.');
       return;
     }
+
+    await ctx.reply(`<pre>${formattedEsims}</pre>`, { parse_mode: 'HTML' });
   }
-    
 
   @UseGuards(AuthGuard)
   @Hears(/\/getbalance/)

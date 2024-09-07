@@ -22,6 +22,7 @@ import { ChangePasswordResponse } from './interfaces/change-password-response.in
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { TokenPayload } from './interfaces/token-payload.interface';
+import { RegisterDto } from './dto/register.dto';
 
 @Injectable()
 export class AuthService {
@@ -33,9 +34,7 @@ export class AuthService {
     private notificationService: NotificationService,
   ) {}
 
-  async register(
-    createAuthDto: Prisma.UserCreateInput,
-  ): Promise<RegisterResponse> {
+  async register(createAuthDto: RegisterDto): Promise<RegisterResponse> {
     const newUser = await this.userService.create(createAuthDto);
 
     const createPartialCustomerDto: CreateCustomerDto = {
