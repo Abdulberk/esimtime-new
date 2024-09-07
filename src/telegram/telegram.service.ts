@@ -234,6 +234,30 @@ export class TelegramService {
   }
 
   @UseGuards(AuthGuard)
+  @Hears(/\/getmyesims/)
+  async getMyEsims(@Ctx() ctx: MyContext) {
+    const session = ctx.state.session;
+
+    const phone = session.phone;
+
+    const getEsims = await this.esimService.findEsimsByPhoneNumber(phone);
+    if (!getEsims) {
+      await ctx.reply('No eSIMs found for this user');
+      return;
+    }
+
+    const formattedEsims = getEsims
+      .map(this.formatEsimData.bind(this))
+      .join('\n\n');
+
+    if (!formattedEsims) {
+      await ctx.reply('No eSIMs to display.');
+      return;
+    }
+  }
+    
+
+  @UseGuards(AuthGuard)
   @Hears(/\/getbalance/)
   async getBalance(@Ctx() ctx: MyContext) {
     const session = ctx.state.session;
