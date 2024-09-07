@@ -7,16 +7,16 @@ import { Esim, Plan } from '@prisma/client';
 import { ProductService } from 'src/product/product.service';
 import { OtpService } from 'src/otp/otp.service';
 import { RedisService } from '@app/common/redis/redis.service';
-import { UserService } from 'src/user/user.service';
+import { AuthGuard } from './guards/auth.guard';
+import { UseGuards } from '@nestjs/common';
 
-interface MyContext extends TelegrafContext {
+export interface MyContext extends TelegrafContext {
   match: RegExpExecArray | null;
 }
 
 @Update()
 @Injectable()
 export class TelegramService {
-  private verificationCodes = new Map<string, string>();
   constructor(
     private readonly planService: PlansService,
     private readonly esimService: EsimService,
@@ -36,7 +36,7 @@ export class TelegramService {
     }
   }
 
-  private async isUserAuthenticated(ctx: MyContext): Promise<boolean> {
+  /*   private async isUserAuthenticated(ctx: MyContext): Promise<boolean> {
     const telegramUserId = ctx.from?.id;
     if (!telegramUserId) {
       await ctx.reply('Unable to verify user.');
@@ -52,7 +52,7 @@ export class TelegramService {
     }
 
     return true;
-  }
+  } */
 
   @Start()
   async start(@Ctx() ctx: MyContext) {
@@ -209,69 +209,10 @@ export class TelegramService {
     return (data / 1024 / 1024).toFixed(2);
   }
 
+  @UseGuards(AuthGuard)
   @Hears(/\/getmyplans/)
   async getMyPlans(@Ctx() ctx: MyContext) {
-    const telegramUserId = ctx.from?.id;
-    if (!telegramUserId) {
-      await ctx.reply('Unable to verify user.');
-      return;
-    }
-
-    const isUserValid = await this.isUserAuthenticated(ctx);
-    if (!isUserValid) {
-      return;
-    }
-
-    const session = await this.redisService.getSession(telegramUserId);
-
-    if (!session) {
-      await ctx.reply(
-        'Session expired or not found. Please authenticate again using /authenticate [phone].',
-      );
-      return;
-    }
-
-    const phone = session.phone;
-
-    const getPlans = await this.planService.findPlansByPhoneNumber(phone);
-    if (!getPlans) {
-      await ctx.reply('No plans found for this user');
-      return;
-    }
-
-    const formattedPlans = getPlans
-      .map(this.formatPlanData.bind(this))
-      .join('\n\n');
-
-    if (!formattedPlans) {
-      await ctx.reply('No plans to display.');
-      return;
-    }
-
-    await ctx.reply(`<pre>${formattedPlans}</pre>`, { parse_mode: 'HTML' });
-  }
-
-  @Hears(/\/getmyesims/)
-  async getMyEsims(@Ctx() ctx: MyContext) {
-    const telegramUserId = ctx.from?.id;
-    if (!telegramUserId) {
-      await ctx.reply('Unable to verify user.');
-      return;
-    }
-
-    const isUserValid = await this.isUserAuthenticated(ctx);
-    if (!isUserValid) {
-      return;
-    }
-
-    const session = await this.redisService.getSession(telegramUserId);
-
-    if (!session) {
-      await ctx.reply(
-        'Session expired or not found. Please authenticate again using /authenticate [phone].',
-      );
-      return;
-    }
+    const session = ctx.state.session;
 
     const phone = session.phone;
 
@@ -291,27 +232,10 @@ export class TelegramService {
     }
   }
 
+  @UseGuards(AuthGuard)
   @Hears(/\/getbalance/)
   async getBalance(@Ctx() ctx: MyContext) {
-    const telegramUserId = ctx.from?.id;
-    if (!telegramUserId) {
-      await ctx.reply('Unable to verify user.');
-      return;
-    }
-
-    const isUserValid = await this.isUserAuthenticated(ctx);
-    if (!isUserValid) {
-      return;
-    }
-
-    const session = await this.redisService.getSession(telegramUserId);
-
-    if (!session) {
-      await ctx.reply(
-        'Session expired or not found. Please authenticate again using /authenticate [phone].',
-      );
-      return;
-    }
+    const session = ctx.state.session;
 
     const phone = session.phone;
 

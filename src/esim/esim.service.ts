@@ -139,6 +139,4 @@ export class EsimService {
       where: { user: { phone } },
     });
   }
-
-
 }

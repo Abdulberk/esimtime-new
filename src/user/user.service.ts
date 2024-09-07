@@ -107,18 +107,16 @@ export class UserService {
     });
   }
 
- 
   async getBalanceByPhoneNumber(phone: string): Promise<number> {
     const user = await this.databaseService.client.user.findFirst({
       where: { phone },
       select: { balance: true },
     });
-  
+
     if (!user) {
       throw new Error('User not found');
     }
-  
+
     return user.balance.balance;
   }
-  
 }
