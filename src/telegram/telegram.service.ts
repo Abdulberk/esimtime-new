@@ -9,6 +9,7 @@ import { OtpService } from 'src/otp/otp.service';
 import { RedisService } from '@app/common/redis/redis.service';
 import { AuthGuard } from './guards/auth.guard';
 import { UseGuards } from '@nestjs/common';
+import { UserService } from 'src/user/user.service';
 
 export interface MyContext extends TelegrafContext {
   match: RegExpExecArray | null;
