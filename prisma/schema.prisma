@@ -14,7 +14,8 @@ model User {
   id        Int       @id @default(autoincrement())
   name      String
   email     String    @unique
-  phone     String?
+  phone     String
+  countryCode  String
   password  String
   role      Role      @default(USER)
   esims     Esim[]
