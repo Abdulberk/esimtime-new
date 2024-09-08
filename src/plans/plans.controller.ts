@@ -1,7 +1,16 @@
-import { Controller, Post, Body, UseGuards, Req, Get } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Body,
+  UseGuards,
+  Req,
+  Get,
+  Put,
+} from '@nestjs/common';
 import { PlansService } from './plans.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { PurchasePlanDTO } from './dto/purchase-plan.dto';
+import { RenewPlanDto } from './dto/renew-plan.dto';
 
 interface Request extends Express.Request {
   user: any;
@@ -24,6 +33,7 @@ export class PlansController {
       esimDetails,
       existingEsimIccid,
       start_time,
+      autoRecharge,
     } = body;
 
     const userId = req.user.sub;
@@ -36,6 +46,7 @@ export class PlansController {
         esimDetails,
         existingEsimIccid,
         start_time,
+        autoRecharge,
       );
       return result;
     } catch (error) {
@@ -50,4 +61,22 @@ export class PlansController {
     const balance = await this.plansService.getAccountBalance(userId);
     return { balance };
   }
+
+  @Put('renew')
+  @UseGuards(JwtAuthGuard)
+  async renewPlan(
+    @Body() renewPlanDto: RenewPlanDto,
+    @Req() req: Request,
+  ): Promise<any> {
+    const userId = req.user.sub;
+    const { iccid, planId } = renewPlanDto;
+
+    try {
+      const result = await this.plansService.renewPlan(userId, iccid, planId);
+      return result;
+    } catch (error) {
+      return { message: error.message };
+    }
+  }
 }
+

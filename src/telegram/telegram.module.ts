@@ -8,6 +8,7 @@ import { ProductModule } from 'src/product/product.module';
 import { OtpModule } from 'src/otp/otp.module';
 import { RedisModule } from '@app/common/redis/redis.module';
 import { UserModule } from 'src/user/user.module';
+import { session } from 'telegraf';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { UserModule } from 'src/user/user.module';
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
         token: configService.get<string>('TELEGRAM_BOT_TOKEN'),
+        middlewares: [session()],
       }),
     }),
   ],

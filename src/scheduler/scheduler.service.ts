@@ -42,4 +42,16 @@ export class SchedulerService {
       this.logger.log(`Cron job: ${key} -> ${value.running}`);
     });
   }
+
+  getCronJob(name: string): CronJob | undefined {
+    try {
+      const job = this.schedulerRegistry.getCronJob(name);
+      this.logger.log(`Found cron job: ${name} -> Running: ${job.running}`);
+      return job;
+    } catch (error) {
+      this.logger.error(`Cron job not found: ${name}. Error: ${error.message}`);
+      return undefined;
+    }
+  }
+
 }

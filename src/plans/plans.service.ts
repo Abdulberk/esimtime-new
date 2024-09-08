@@ -1,4 +1,12 @@
-import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  HttpException,
+  HttpStatus,
+  Logger,
+  NotFoundException,
+  BadRequestException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { DatabaseService } from 'src/database/database.service';
 import axios from 'axios';
 import { ConfigService } from '@nestjs/config';
@@ -32,6 +40,7 @@ export class PlansService {
     esimDetails: { region: string; tag?: string; customer_id?: string },
     existingEsimIccid?: string,
     start_time?: string,
+    autoRecharge: boolean = false,
   ) {
     await this.validateInput(
       userId,
@@ -59,6 +68,7 @@ export class PlansService {
         esimDetails.customer_id,
         start_time,
         planTypeData,
+        autoRecharge,
       );
     } else {
       return this.activatePlan(
@@ -67,6 +77,7 @@ export class PlansService {
         userId,
         amount,
         esimDetails.customer_id,
+        autoRecharge,
       );
     }
   }
@@ -314,13 +325,33 @@ export class PlansService {
     customer_id: string | undefined,
     start_time: string,
     planTypeData: any,
+    autoRecharge: boolean,
   ) {
     const cronTime = new Date(start_time);
     this.schedulerService.addCronJob(
       `activate-plan-${userId}-${esim.iccid}`,
       cronTime,
       async () => {
-        await this.activatePlan(esim, planTypeId, userId, amount, customer_id);
+        const result = await this.activatePlan(
+          esim,
+          planTypeId,
+          userId,
+          amount,
+          customer_id,
+        );
+
+        const { endTime } = result;
+
+        const endTimeString = endTime ? new Date(endTime).toISOString() : null;
+
+        if (autoRecharge) {
+          this.schedulePlanRenewal(
+            userId,
+            esim.iccid,
+            result.planId,
+            endTimeString,
+          );
+        }
       },
     );
 
@@ -332,6 +363,7 @@ export class PlansService {
         amount,
         start_time,
         status: PlanStatus.SCHEDULED,
+        autoRecharge,
       },
     };
   }
@@ -342,6 +374,7 @@ export class PlansService {
     userId: number,
     amount: number,
     customer_id: string | undefined,
+    autoRecharge: boolean = false,
   ) {
     try {
       const planResponse = await axios.post(
@@ -368,6 +401,14 @@ export class PlansService {
       const dataQuotaBytes = BigInt(planData.plan.data_quota_bytes);
       const dataBytesRemaining = BigInt(planData.plan.data_bytes_remaining);
 
+      let endTime: Date | null = null;
+      if (planData.plan.end_time) {
+        endTime = new Date(planData.plan.end_time);
+        if (isNaN(endTime.getTime())) {
+          endTime = null;
+        }
+      }
+
       const plan = await this.databaseService.client.plan.create({
         data: {
           mayaId: planData.plan.id,
@@ -377,18 +418,33 @@ export class PlansService {
           status: PlanStatus.ACTIVE,
           customer: { connect: { mayaId: customer_id } },
           startTime: new Date(planData.plan.start_time),
+          endTime: endTime,
           networkStatus: planData.plan.network_status,
           dataQuotaBytes: dataQuotaBytes,
           dataBytesRemaining: dataBytesRemaining,
           countriesEnabled: planData.plan.countries_enabled,
+          autoRecharge: autoRecharge,
         },
       });
+
+      if (!plan.endTime) {
+        this.schedulePlanStatusCheck(userId, esim.iccid, plan.id);
+      }
 
       const updatedUser = await this.databaseService.client.user.update({
         where: { id: userId },
         data: { balance: { update: { balance: { decrement: amount } } } },
         include: { balance: true },
       });
+
+      if (autoRecharge) {
+        const endTimeString = plan.endTime?.toISOString();
+        if (endTimeString) {
+          this.schedulePlanRenewal(userId, esim.iccid, plan.id, endTimeString);
+        } else {
+          this.logger.error('End time for plan is not defined or invalid');
+        }
+      }
 
       return {
         planId: plan.id,
@@ -398,6 +454,7 @@ export class PlansService {
         status: plan.status,
         balance: updatedUser.balance?.balance,
         startTime: plan.startTime,
+        endTime: plan.endTime,
         networkStatus: plan.networkStatus,
         dataQuotaBytes: plan.dataQuotaBytes.toString(),
         dataBytesRemaining: plan.dataBytesRemaining.toString(),
@@ -405,10 +462,7 @@ export class PlansService {
         message: 'Plan successfully purchased and eSIM created.',
       };
     } catch (error) {
-      throw new HttpException(
-        `Plan eklenemedi: ${error.response?.data?.message || error.message}`,
-        HttpStatus.BAD_REQUEST,
-      );
+      throw new HttpException(error.message, HttpStatus.BAD_REQUEST);
     }
   }
 
@@ -520,12 +574,34 @@ export class PlansService {
         const dataQuotaBytes = BigInt(planData.plan.data_quota_bytes);
         const dataBytesRemaining = BigInt(planData.plan.data_bytes_remaining);
 
+        const startTime = planData.plan.start_time
+          ? new Date(planData.plan.start_time)
+          : null;
+        const endTime =
+          planData.plan.end_time &&
+          planData.plan.end_time !== '0000-00-00 00:00:00'
+            ? new Date(planData.plan.end_time)
+            : null;
+
+        if (startTime && isNaN(startTime.getTime())) {
+          this.logger.error(
+            `Invalid startTime provided for plan ID: ${plan.id}`,
+          );
+          continue;
+        }
+        if (endTime && isNaN(endTime.getTime())) {
+          this.logger.error(`Invalid endTime provided for plan ID: ${plan.id}`);
+          continue;
+        }
+
         await this.databaseService.client.plan.update({
           where: { id: plan.id },
           data: {
             dataQuotaBytes: dataQuotaBytes,
             dataBytesRemaining: dataBytesRemaining,
             networkStatus: planData.plan.network_status,
+            startTime: startTime,
+            endTime: endTime,
           },
         });
 
@@ -538,5 +614,183 @@ export class PlansService {
     }
 
     this.logger.log('Completed plan data sync process.');
+  }
+
+  @Cron(CronExpression.EVERY_HOUR)
+  async syncEsimData() {
+    this.logger.log('Starting eSIM data sync process...');
+
+    const esims = await this.databaseService.client.esim.findMany();
+
+    for (const esim of esims) {
+      try {
+        this.logger.log(`Syncing eSIM ICCID: ${esim.iccid}`);
+
+        const response = await axios.get(
+          `https://api.maya.net/connectivity/v1/esim/${esim.iccid}`,
+          {
+            headers: {
+              Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+              'Content-Type': 'application/json',
+            },
+          },
+        );
+
+        const esimData: EsimResponse = response?.data;
+
+        await this.databaseService.client.esim.update({
+          where: { id: esim.id },
+          data: {
+            status: esimData?.esim?.state,
+            serviceStatus: esimData?.esim?.service_status,
+            networkStatus: esimData?.esim?.network_status,
+            activationCode: esimData?.esim?.activation_code,
+            apn: esimData?.esim?.apn,
+            manualCode: esimData?.esim?.manual_code,
+            autoApn: esimData?.esim?.auto_apn,
+            smdpAddress: esimData?.esim?.smdp_address,
+            dateAssigned: esimData?.esim?.date_assigned,
+            region: esimData?.esim_region,
+          },
+        });
+
+        this.logger.log(`Successfully synced eSIM ICCID: ${esim.iccid}`);
+      } catch (error) {
+        this.logger.error(
+          `Failed to sync eSIM ICCID: ${esim.iccid}. Error: ${error.message}`,
+        );
+      }
+    }
+
+    this.logger.log('Completed eSIM data sync process.');
+  }
+
+  private schedulePlanRenewal(
+    userId: number,
+    iccid: string,
+    planId: string,
+    endTime: string,
+  ) {
+    const renewalDate = new Date(endTime);
+    this.schedulerService.addCronJob(
+      `renew-plan-${userId}-${iccid}`,
+      renewalDate,
+      async () => {
+        await this.renewPlan(userId, iccid, planId);
+      },
+    );
+  }
+
+  private schedulePlanStatusCheck(
+    userId: number,
+    iccid: string,
+    planId: string,
+  ) {
+    const jobName = `check-plan-status-${userId}-${iccid}`;
+
+    const existingJob = this.schedulerService.getCronJob(jobName);
+    if (existingJob) {
+      this.logger.log(`Cron job ${jobName} is already scheduled`);
+      return;
+    }
+
+    const cronTime = new Date();
+    cronTime.setMinutes(cronTime.getMinutes() + 600);
+
+    this.schedulerService.addCronJob(jobName, cronTime, async () => {
+      const plan = await this.databaseService.client.plan.findFirst({
+        where: { id: planId },
+      });
+
+      if (plan && plan.endTime) {
+        this.schedulerService.deleteCronJob(jobName);
+        this.schedulePlanRenewal(
+          userId,
+          iccid,
+          planId,
+          plan.endTime.toISOString(),
+        );
+      } else {
+        this.logger.log(`Re-scheduling job: ${jobName} for 10 minutes later`);
+        this.schedulePlanStatusCheck(userId, iccid, planId);
+      }
+    });
+  }
+
+  async renewPlan(userId: number, iccid: string, planId: string): Promise<any> {
+    try {
+      const esim = await this.databaseService.client.esim.findFirst({
+        where: {
+          iccid: iccid,
+          userId: userId,
+        },
+      });
+
+      if (!esim) {
+        throw new NotFoundException('eSIM not found');
+      }
+
+      const plan = await this.databaseService.client.plan.findFirst({
+        where: {
+          id: planId,
+          userId: userId,
+        },
+        select: {
+          mayaId: true,
+          autoRecharge: true,
+        },
+      });
+
+      if (!plan || !plan.mayaId) {
+        throw new NotFoundException('Plan not found');
+      }
+
+      const response = await axios.put(
+        `https://api.maya.net/connectivity/v1/esim/${iccid}/plan/${plan.mayaId}`,
+        {},
+        {
+          headers: {
+            Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+
+      if (response.status !== 201) {
+        throw new InternalServerErrorException(
+          `Plan renewal failed: ${response.data.message}`,
+        );
+      }
+
+      const renewedPlanData = response.data;
+      console.log(renewedPlanData);
+
+      const updatedPlan = await this.databaseService.client.plan.update({
+        where: { id: planId },
+        data: {
+          dataQuotaBytes: BigInt(renewedPlanData.plan?.data_quota_bytes),
+          dataBytesRemaining: BigInt(
+            renewedPlanData.plan?.data_bytes_remaining,
+          ),
+          startTime: new Date(renewedPlanData.plan.start_time),
+          endTime: renewedPlanData.plan?.end_time,
+          networkStatus: renewedPlanData.plan?.network_status,
+        },
+      });
+
+      if (plan.autoRecharge) {
+        this.schedulePlanRenewal(
+          userId,
+          iccid,
+          planId,
+          renewedPlanData.plan?.end_time,
+        );
+      }
+
+      return {
+        message: 'Plan renewed successfully',
+        plan: updatedPlan,
+      };
+    } catch (error) {}
   }
 }

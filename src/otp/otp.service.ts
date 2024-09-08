@@ -46,7 +46,7 @@ export class OtpService {
       };
       await this.notificationService.sendNotification(payload);
     } catch (error) {
-      throw new BadRequestException('OTP gönderilemedi.');
+      throw new BadRequestException(error.message);
     }
   }
 

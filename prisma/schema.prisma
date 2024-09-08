@@ -116,7 +116,7 @@ model Plan {
   planTypeId    String    
   planType      PlanType  @relation(fields: [planTypeId], references: [id])
   status        PlanStatus
-
+  autoRecharge        Boolean @default(false) 
    startTime           DateTime?   
   endTime             DateTime?
   dateActivated       DateTime?

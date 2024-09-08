@@ -34,4 +34,8 @@ export class PurchasePlanDTO {
   @IsOptional()
   @IsDateString()
   start_time?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  autoRecharge?: boolean; 
 }
