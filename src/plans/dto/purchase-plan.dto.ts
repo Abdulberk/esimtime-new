@@ -37,5 +37,5 @@ export class PurchasePlanDTO {
 
   @IsOptional()
   @IsBoolean()
-  autoRecharge?: boolean; 
+  autoRecharge?: boolean;
 }

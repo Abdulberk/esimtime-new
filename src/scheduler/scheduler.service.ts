@@ -2,12 +2,19 @@ import { Injectable } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { Logger } from '@nestjs/common';
 import { CronJob } from 'cron';
+
 @Injectable()
 export class SchedulerService {
   private readonly logger = new Logger(SchedulerService.name);
 
   constructor(private schedulerRegistry: SchedulerRegistry) {}
+
   addCronJob(name: string, date: Date, callback: () => void) {
+    const existingJob = this.getCronJob(name);
+    if (existingJob) {
+      this.deleteCronJob(name);
+    }
+
     const job = new CronJob(date, () => {
       this.logger.log(`Executing cron job: ${name}`);
       callback();
@@ -21,8 +28,14 @@ export class SchedulerService {
   }
 
   deleteCronJob(name: string) {
-    this.schedulerRegistry.deleteCronJob(name);
-    this.logger.log(`Cron job ${name} deleted`);
+    try {
+      this.schedulerRegistry.deleteCronJob(name);
+      this.logger.log(`Cron job ${name} deleted`);
+    } catch (error) {
+      this.logger.error(
+        `Error deleting cron job: ${name}. Error: ${error.message}`,
+      );
+    }
   }
 
   addHourlySyncJob(name: string, callback: () => void) {
@@ -53,5 +66,4 @@ export class SchedulerService {
       return undefined;
     }
   }
-
 }

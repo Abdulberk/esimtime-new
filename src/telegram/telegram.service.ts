@@ -85,7 +85,7 @@ export class TelegramService {
         `An OTP has been sent to your phone number: ${phone}. Please enter the OTP using /verify [otp] command.`,
       );
     } catch (error) {
-      console.log(error)
+      console.log(error);
       await ctx.reply(error.message);
     }
   }

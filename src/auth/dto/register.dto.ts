@@ -7,7 +7,6 @@ import {
   IsMobilePhone,
 } from 'class-validator';
 
-
 export class RegisterDto {
   @IsEmail()
   email: string;

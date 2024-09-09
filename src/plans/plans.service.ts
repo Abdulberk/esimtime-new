@@ -401,12 +401,17 @@ export class PlansService {
       const dataQuotaBytes = BigInt(planData.plan.data_quota_bytes);
       const dataBytesRemaining = BigInt(planData.plan.data_bytes_remaining);
 
+      const planTypeData =
+        await this.databaseService.client.planType.findUnique({
+          where: { id: planTypeId },
+        });
+
       let endTime: Date | null = null;
-      if (planData.plan.end_time) {
-        endTime = new Date(planData.plan.end_time);
-        if (isNaN(endTime.getTime())) {
-          endTime = null;
-        }
+      if (planTypeData && planTypeData.validityDays) {
+        endTime = new Date();
+        endTime.setDate(endTime.getDate() + planTypeData.validityDays);
+      } else {
+        this.logger.warn('Plan type validity_days bulunamadı.');
       }
 
       const plan = await this.databaseService.client.plan.create({
@@ -427,8 +432,13 @@ export class PlansService {
         },
       });
 
-      if (!plan.endTime) {
-        this.schedulePlanStatusCheck(userId, esim.iccid, plan.id);
+      if (autoRecharge && endTime) {
+        this.schedulePlanRenewal(
+          userId,
+          esim.iccid,
+          plan.id,
+          endTime.toISOString(),
+        );
       }
 
       const updatedUser = await this.databaseService.client.user.update({
@@ -671,50 +681,26 @@ export class PlansService {
     planId: string,
     endTime: string,
   ) {
-    const renewalDate = new Date(endTime);
-    this.schedulerService.addCronJob(
-      `renew-plan-${userId}-${iccid}`,
-      renewalDate,
-      async () => {
-        await this.renewPlan(userId, iccid, planId);
-      },
-    );
-  }
-
-  private schedulePlanStatusCheck(
-    userId: number,
-    iccid: string,
-    planId: string,
-  ) {
-    const jobName = `check-plan-status-${userId}-${iccid}`;
-
+    const jobName = `renew-plan-${userId}-${iccid}`;
     const existingJob = this.schedulerService.getCronJob(jobName);
+
     if (existingJob) {
-      this.logger.log(`Cron job ${jobName} is already scheduled`);
+      this.logger.warn(
+        `Cron job ${jobName} zaten var, yeni job oluşturulmayacak.`,
+      );
       return;
     }
 
-    const cronTime = new Date();
-    cronTime.setMinutes(cronTime.getMinutes() + 600);
+    const renewalDate = new Date(endTime);
 
-    this.schedulerService.addCronJob(jobName, cronTime, async () => {
-      const plan = await this.databaseService.client.plan.findFirst({
-        where: { id: planId },
-      });
-
-      if (plan && plan.endTime) {
-        this.schedulerService.deleteCronJob(jobName);
-        this.schedulePlanRenewal(
-          userId,
-          iccid,
-          planId,
-          plan.endTime.toISOString(),
-        );
-      } else {
-        this.logger.log(`Re-scheduling job: ${jobName} for 10 minutes later`);
-        this.schedulePlanStatusCheck(userId, iccid, planId);
-      }
+    this.schedulerService.addCronJob(jobName, renewalDate, async () => {
+      this.logger.log(`Auto-renewing plan ID: ${planId} for user: ${userId}`);
+      await this.renewPlan(userId, iccid, planId);
     });
+
+    this.logger.log(
+      `Scheduled auto-renewal for plan ID: ${planId} at ${renewalDate.toISOString()}`,
+    );
   }
 
   async renewPlan(userId: number, iccid: string, planId: string): Promise<any> {
@@ -779,12 +765,21 @@ export class PlansService {
       });
 
       if (plan.autoRecharge) {
-        this.schedulePlanRenewal(
-          userId,
-          iccid,
-          planId,
-          renewedPlanData.plan?.end_time,
-        );
+        const cronJobName = `renew-plan-${userId}-${iccid}`;
+        const existingJob = this.schedulerService.getCronJob(cronJobName);
+        
+        if (!existingJob) {
+          this.schedulePlanRenewal(
+            userId,
+            iccid,
+            planId,
+            renewedPlanData.plan?.end_time,
+          );
+        } else {
+          this.logger.warn(
+            `Cron job ${cronJobName} already exists, will not be added again.`
+          );
+        }
       }
 
       return {
