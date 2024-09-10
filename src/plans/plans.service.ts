@@ -15,6 +15,7 @@ import { EsimState, Plan, PlanStatus } from '@prisma/client';
 import { Esim, EsimResponse } from './interfaces/esim-response.interface';
 import { PlanResponse } from './interfaces/plan-response.interface';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { NotificationPayloadDto } from 'src/notification/dto/notification-payload.dto';
 
 interface CreateEsim {
   iccid: string;
@@ -584,6 +585,11 @@ export class PlansService {
         const dataQuotaBytes = BigInt(planData.plan.data_quota_bytes);
         const dataBytesRemaining = BigInt(planData.plan.data_bytes_remaining);
 
+        const dataBytesUsedPercentage = this.calculateRemainingQuotaPercentage(
+          dataQuotaBytes,
+          dataBytesRemaining,
+        );
+
         const startTime = planData.plan.start_time
           ? new Date(planData.plan.start_time)
           : null;
@@ -609,6 +615,8 @@ export class PlansService {
           data: {
             dataQuotaBytes: dataQuotaBytes,
             dataBytesRemaining: dataBytesRemaining,
+            dataBytesUsedPercent: dataBytesUsedPercentage,
+
             networkStatus: planData.plan.network_status,
             startTime: startTime,
             endTime: endTime,
@@ -625,6 +633,20 @@ export class PlansService {
 
     this.logger.log('Completed plan data sync process.');
   }
+
+  
+  private calculateRemainingQuotaPercentage(
+    dataQuotaBytes: bigint,
+    dataBytesRemaining: bigint,
+  ): number {
+    if (dataQuotaBytes === BigInt(0)) return 0;
+    const usedPercentage =
+      ((Number(dataQuotaBytes) - Number(dataBytesRemaining)) /
+        Number(dataQuotaBytes)) *
+      100;
+    return Math.round(usedPercentage * 100) / 100;
+  }
+
 
   @Cron(CronExpression.EVERY_HOUR)
   async syncEsimData() {
@@ -703,6 +725,49 @@ export class PlansService {
     );
   }
 
+  /*   private async sendPlanUsageNotification(plan: Plan) {
+
+    const userSettings = await this.databaseService.client.communicationSettings.findUnique({
+      where: { userId: plan.userId },
+    });
+
+    if (!userSettings) {
+      this.logger.warn(`No communication settings found for user ${plan.userId}`);
+      return;
+    }
+
+
+    if (userSettings.notifyOn70Percent && plan.dataBytesUsedPercent <= 70) {
+      await this.sendNotification(plan, userSettings, '70%');
+    }
+    if (userSettings.notifyOn50Percent && plan.dataBytesUsedPercent <= 50) {
+      await this.sendNotification(plan, userSettings, '50%');
+    }
+    if (userSettings.notifyOn25Percent && plan.dataBytesUsedPercent <= 25) {
+      await this.sendNotification(plan, userSettings, '25%');
+    }
+  } */
+
+  /*  private async sendNotification(plan: Plan, settings: any, percentage: string) {
+    const notificationPayload:NotificationPayloadDto = {
+      to: '',
+      type: 
+      subject: `Plan kullanım bildirimi: ${percentage} kaldı`,
+      message: `Planınızın ${percentage} kullanım kotası kaldı.`,
+    };
+
+  
+    if (settings.notifyViaEmail) {
+      notificationPayload.type = 'EMAIL';
+      notificationPayload.to = plan.user.email;
+      await this.notificationService.sendNotification(notificationPayload);
+    }
+    if (settings.notifyViaSms) {
+      notificationPayload.type = 'SMS';
+      notificationPayload.to = plan.user.phone; 
+      await this.notificationService.sendNotification(notificationPayload);
+    }
+  } */
   async renewPlan(userId: number, iccid: string, planId: string): Promise<any> {
     try {
       const esim = await this.databaseService.client.esim.findFirst({
@@ -767,7 +832,7 @@ export class PlansService {
       if (plan.autoRecharge) {
         const cronJobName = `renew-plan-${userId}-${iccid}`;
         const existingJob = this.schedulerService.getCronJob(cronJobName);
-        
+
         if (!existingJob) {
           this.schedulePlanRenewal(
             userId,
@@ -777,7 +842,7 @@ export class PlansService {
           );
         } else {
           this.logger.warn(
-            `Cron job ${cronJobName} already exists, will not be added again.`
+            `Cron job ${cronJobName} already exists, will not be added again.`,
           );
         }
       }

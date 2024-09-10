@@ -27,6 +27,8 @@ model User {
   ticketComments TicketComment[]
   isEmailVerified Boolean @default(false)
   otpSecret String ?
+  communicationSettings CommunicationSettings ?
+
 
 
   @@index([email])
@@ -123,18 +125,40 @@ model Plan {
   networkStatus       String?
   dataQuotaBytes      BigInt?
   dataBytesRemaining  BigInt?
+  dataBytesUsedPercent  Float?
   countriesEnabled    String[]
+
 
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
 
 
+  @@index([mayaId])
+  @@index([userId])
+  @@index([customerId])
+
   @@index([esimId])
   @@index([planTypeId])
   @@index([status])
 
 }
+
+model CommunicationSettings {
+  id                      Int      @id @default(autoincrement())
+  userId                  Int      @unique
+  notifyOn70Percent       Boolean  @default(false)
+  notifyOn50Percent       Boolean  @default(false)
+  notifyOn25Percent       Boolean  @default(false)
+  notifyViaEmail          Boolean  @default(false)
+  notifyViaSms            Boolean  @default(false)
+  user                    User     @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+
+
+}
+
 
 model Ticket {
 
