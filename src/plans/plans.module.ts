@@ -4,8 +4,10 @@ import { PlansController } from './plans.controller';
 import { DatabaseService } from 'src/database/database.service';
 import { JwtService } from '@nestjs/jwt';
 import { SchedulerService } from 'src/scheduler/scheduler.service';
+import { NotificationModule } from 'src/notification/notification.module';
 
 @Module({
+  imports: [NotificationModule],
   providers: [PlansService, DatabaseService, JwtService, SchedulerService],
   controllers: [PlansController],
   exports: [PlansService],

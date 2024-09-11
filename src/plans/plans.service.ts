@@ -15,7 +15,8 @@ import { EsimState, Plan, PlanStatus } from '@prisma/client';
 import { Esim, EsimResponse } from './interfaces/esim-response.interface';
 import { PlanResponse } from './interfaces/plan-response.interface';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { NotificationPayloadDto } from 'src/notification/dto/notification-payload.dto';
+import { NotificationPayloadDto, NotificationType } from 'src/notification/dto/notification-payload.dto';
+import { NotificationService } from 'src/notification/notification.service';
 
 interface CreateEsim {
   iccid: string;
@@ -31,6 +32,7 @@ export class PlansService {
     private readonly databaseService: DatabaseService,
     private readonly configService: ConfigService,
     private readonly schedulerService: SchedulerService,
+    private readonly notificationService: NotificationService
   ) {}
 
   async purchasePlan(
@@ -634,7 +636,7 @@ export class PlansService {
     this.logger.log('Completed plan data sync process.');
   }
 
-  
+
   private calculateRemainingQuotaPercentage(
     dataQuotaBytes: bigint,
     dataBytesRemaining: bigint,
@@ -725,49 +727,10 @@ export class PlansService {
     );
   }
 
-  /*   private async sendPlanUsageNotification(plan: Plan) {
-
-    const userSettings = await this.databaseService.client.communicationSettings.findUnique({
-      where: { userId: plan.userId },
-    });
-
-    if (!userSettings) {
-      this.logger.warn(`No communication settings found for user ${plan.userId}`);
-      return;
-    }
 
 
-    if (userSettings.notifyOn70Percent && plan.dataBytesUsedPercent <= 70) {
-      await this.sendNotification(plan, userSettings, '70%');
-    }
-    if (userSettings.notifyOn50Percent && plan.dataBytesUsedPercent <= 50) {
-      await this.sendNotification(plan, userSettings, '50%');
-    }
-    if (userSettings.notifyOn25Percent && plan.dataBytesUsedPercent <= 25) {
-      await this.sendNotification(plan, userSettings, '25%');
-    }
-  } */
 
-  /*  private async sendNotification(plan: Plan, settings: any, percentage: string) {
-    const notificationPayload:NotificationPayloadDto = {
-      to: '',
-      type: 
-      subject: `Plan kullanım bildirimi: ${percentage} kaldı`,
-      message: `Planınızın ${percentage} kullanım kotası kaldı.`,
-    };
 
-  
-    if (settings.notifyViaEmail) {
-      notificationPayload.type = 'EMAIL';
-      notificationPayload.to = plan.user.email;
-      await this.notificationService.sendNotification(notificationPayload);
-    }
-    if (settings.notifyViaSms) {
-      notificationPayload.type = 'SMS';
-      notificationPayload.to = plan.user.phone; 
-      await this.notificationService.sendNotification(notificationPayload);
-    }
-  } */
   async renewPlan(userId: number, iccid: string, planId: string): Promise<any> {
     try {
       const esim = await this.databaseService.client.esim.findFirst({

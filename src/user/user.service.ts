@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from 'src/database/database.service';
 import { Prisma } from '@prisma/client';
 import {
@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { Role, User } from '.prisma/client';
+import { UpdateCommunicationSettingsDto } from './dto/communication-settings.dto';
 
 @Injectable()
 export class UserService {
@@ -45,6 +46,31 @@ export class UserService {
       }
       throw new InternalServerErrorException(error.message);
     }
+  }
+
+  async getCommunicationSettings(userId: number) {
+    const settings =
+      await this.databaseService.client.communicationSettings.findFirst({
+        where: { userId },
+      });
+
+    if (!settings) {
+      throw new NotFoundException('User communication settings not found');
+    }
+
+    return settings;
+  }
+
+  async updateCommunicationSettings(
+    userId: number,
+    updateSettingsDto: UpdateCommunicationSettingsDto,
+  ) {
+    
+
+    return this.databaseService.client.communicationSettings.update({
+      where: { userId },
+      data: updateSettingsDto,
+    });
   }
 
   async update(
