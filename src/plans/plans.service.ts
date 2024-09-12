@@ -17,6 +17,7 @@ import { PlanResponse } from './interfaces/plan-response.interface';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { NotificationPayloadDto, NotificationType } from 'src/notification/dto/notification-payload.dto';
 import { NotificationService } from 'src/notification/notification.service';
+import { QRCodeService } from 'src/qrcode/qrcode.service';
 
 interface CreateEsim {
   iccid: string;
@@ -32,7 +33,8 @@ export class PlansService {
     private readonly databaseService: DatabaseService,
     private readonly configService: ConfigService,
     private readonly schedulerService: SchedulerService,
-    private readonly notificationService: NotificationService
+    private readonly notificationService: NotificationService,
+    private readonly qrcodeService: QRCodeService,
   ) {}
 
   async purchasePlan(
@@ -62,8 +64,9 @@ export class PlansService {
       esimDetails,
     );
 
+    let result;
     if (start_time) {
-      return this.schedulePlanActivation(
+      result =  this.schedulePlanActivation(
         esim,
         planTypeId,
         userId,
@@ -74,7 +77,7 @@ export class PlansService {
         autoRecharge,
       );
     } else {
-      return this.activatePlan(
+      result = await this.activatePlan(
         esim,
         planTypeId,
         userId,
@@ -83,6 +86,39 @@ export class PlansService {
         autoRecharge,
       );
     }
+
+    
+    const activationCode = esim.activationCode;
+
+  
+    const qrCodeDataURL = await this.qrcodeService.generateQRCode(activationCode);
+
+    await this.sendConfirmationEmail(userId, qrCodeDataURL);
+    
+
+    return result;
+  }
+
+  private async sendConfirmationEmail(userId: number, qrCodeDataURL: string) {
+   
+    const user = await this.databaseService.client.user.findUnique({
+      where: { id: userId },
+      select: { email: true },
+    });
+
+    if (!user || !user.email) {
+      this.logger.error(`Kullanıcı veya email adresi bulunamadı. Kullanıcı ID: ${userId}`);
+      throw new Error('Kullanıcı email bilgisi bulunamadı.');
+    }
+
+    await this.notificationService.sendNotification({
+      recipient: user.email,
+      message: 'Plan satın alma işleminiz tamamlandı. QR kodunu okutunuz.',
+      subject: 'Plan Satın Alma Onayı ve QR Kodu',
+      type: NotificationType.EMAIL,
+      context: { qrCode: qrCodeDataURL }, 
+      template: 'plan-purchase-confirmation',
+    });
   }
 
   private async validateInput(

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Plan Satın Alma Onayı</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        line-height: 1.6;
+        color: #333;
+      }
+      .container {
+        max-width: 600px;
+        margin: 20px auto;
+        padding: 20px;
+        border: 1px solid #ddd;
+        border-radius: 5px;
+      }
+      .header {
+        text-align: center;
+        margin-bottom: 20px;
+      }
+      .qr-code {
+        text-align: center;
+        margin: 20px 0;
+      }
+      .footer {
+        text-align: center;
+        margin-top: 20px;
+        font-size: 0.8em;
+        color: #999;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="header">
+        <h2>Plan Satın Alma Onayı</h2>
+      </div>
+      <p>Merhaba,</p>
+      <p>Plan satın alma işleminiz başarıyla tamamlandı.</p>
+      <p>Aşağıdaki QR kodunu kullanarak eSIM'inizi cihazınıza yükleyebilirsiniz:</p>
+      <div class="qr-code">
+        <img src="data:image/png;base64,{{qrCode}}" alt="QR Code" />
+      </div>
+      <p>Herhangi bir sorun yaşarsanız, lütfen bizimle iletişime geçmekten çekinmeyin.</p>
+      <p>Teşekkürler,</p>
+      <p>Destek Ekibi</p>
+      <div class="footer">
+        <p>&copy; 2024 Şirket Adınız. Tüm hakları saklıdır.</p>
+      </div>
+    </div>
+  </body>
+</html>

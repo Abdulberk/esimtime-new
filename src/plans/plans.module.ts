@@ -5,9 +5,10 @@ import { DatabaseService } from 'src/database/database.service';
 import { JwtService } from '@nestjs/jwt';
 import { SchedulerService } from 'src/scheduler/scheduler.service';
 import { NotificationModule } from 'src/notification/notification.module';
+import { QrcodeModule } from 'src/qrcode/qrcode.module';
 
 @Module({
-  imports: [NotificationModule],
+  imports: [NotificationModule, QrcodeModule],
   providers: [PlansService, DatabaseService, JwtService, SchedulerService],
   controllers: [PlansController],
   exports: [PlansService],

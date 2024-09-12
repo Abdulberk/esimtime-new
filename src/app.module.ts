@@ -19,6 +19,7 @@ import { RedisModule } from '@app/common/redis/redis.module';
 import { NotificationModule } from './notification/notification.module';
 import { TelegramModule } from './telegram/telegram.module';
 import { OtpModule } from './otp/otp.module';
+import { QrcodeModule } from './qrcode/qrcode.module';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { OtpModule } from './otp/otp.module';
     TelegramModule,
     OtpModule,
     RedisModule,
+    QrcodeModule,
   ],
   controllers: [AppController],
   providers: [AppService],
