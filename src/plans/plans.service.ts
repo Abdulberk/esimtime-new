@@ -21,6 +21,7 @@ import {
 } from 'src/notification/dto/notification-payload.dto';
 import { NotificationService } from 'src/notification/notification.service';
 import { QRCodeService } from 'src/qrcode/qrcode.service';
+import { SafeString } from 'handlebars'
 
 interface CreateEsim {
   iccid: string;
@@ -113,14 +114,14 @@ export class PlansService {
       throw new Error('Kullanıcı email bilgisi bulunamadı.');
     }
 
-    console.log(qrCodeDataURL)
+    const imageURL = new SafeString(qrCodeDataURL);
 
     await this.notificationService.sendNotification({
       recipient: user.email,
       message: 'Plan satın alma işleminiz tamamlandı. QR kodunu okutunuz.',
       subject: 'Plan Satın Alma Onayı ve QR Kodu',
       type: NotificationType.EMAIL,
-      context: { qrCode: qrCodeDataURL.split(',')[1] },
+      context: { qrCode: imageURL },
       template: 'plan-purchase-confirmation',
     });
   }
