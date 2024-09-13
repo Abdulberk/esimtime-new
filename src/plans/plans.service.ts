@@ -15,7 +15,10 @@ import { EsimState, Plan, PlanStatus } from '@prisma/client';
 import { Esim, EsimResponse } from './interfaces/esim-response.interface';
 import { PlanResponse } from './interfaces/plan-response.interface';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { NotificationPayloadDto, NotificationType } from 'src/notification/dto/notification-payload.dto';
+import {
+  NotificationPayloadDto,
+  NotificationType,
+} from 'src/notification/dto/notification-payload.dto';
 import { NotificationService } from 'src/notification/notification.service';
 import { QRCodeService } from 'src/qrcode/qrcode.service';
 
@@ -66,7 +69,7 @@ export class PlansService {
 
     let result;
     if (start_time) {
-      result =  this.schedulePlanActivation(
+      result = this.schedulePlanActivation(
         esim,
         planTypeId,
         userId,
@@ -87,36 +90,37 @@ export class PlansService {
       );
     }
 
-    
     const activationCode = esim.activationCode;
 
-  
-    const qrCodeDataURL = await this.qrcodeService.generateQRCode(activationCode);
+    const qrCodeDataURL =
+      await this.qrcodeService.generateQRCode(activationCode);
 
     await this.sendConfirmationEmail(userId, qrCodeDataURL);
-    
 
     return result;
   }
 
   private async sendConfirmationEmail(userId: number, qrCodeDataURL: string) {
-   
     const user = await this.databaseService.client.user.findUnique({
       where: { id: userId },
       select: { email: true },
     });
 
     if (!user || !user.email) {
-      this.logger.error(`Kullanıcı veya email adresi bulunamadı. Kullanıcı ID: ${userId}`);
+      this.logger.error(
+        `Kullanıcı veya email adresi bulunamadı. Kullanıcı ID: ${userId}`,
+      );
       throw new Error('Kullanıcı email bilgisi bulunamadı.');
     }
+
+    console.log(qrCodeDataURL)
 
     await this.notificationService.sendNotification({
       recipient: user.email,
       message: 'Plan satın alma işleminiz tamamlandı. QR kodunu okutunuz.',
       subject: 'Plan Satın Alma Onayı ve QR Kodu',
       type: NotificationType.EMAIL,
-      context: { qrCode: qrCodeDataURL }, 
+      context: { qrCode: qrCodeDataURL.split(',')[1] },
       template: 'plan-purchase-confirmation',
     });
   }
@@ -672,7 +676,6 @@ export class PlansService {
     this.logger.log('Completed plan data sync process.');
   }
 
-
   private calculateRemainingQuotaPercentage(
     dataQuotaBytes: bigint,
     dataBytesRemaining: bigint,
@@ -684,7 +687,6 @@ export class PlansService {
       100;
     return Math.round(usedPercentage * 100) / 100;
   }
-
 
   @Cron(CronExpression.EVERY_HOUR)
   async syncEsimData() {
@@ -762,10 +764,6 @@ export class PlansService {
       `Scheduled auto-renewal for plan ID: ${planId} at ${renewalDate.toISOString()}`,
     );
   }
-
-
-
-
 
   async renewPlan(userId: number, iccid: string, planId: string): Promise<any> {
     try {
