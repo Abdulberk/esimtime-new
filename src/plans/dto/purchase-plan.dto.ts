@@ -8,13 +8,9 @@ import {
 } from 'class-validator';
 
 export class PurchasePlanDTO {
-  @IsString()
-  @IsNotEmpty()
-  planTypeId: string;
-
   @IsNumber()
   @IsNotEmpty()
-  amount: number;
+  productId: number;
 
   @IsBoolean()
   @IsNotEmpty()

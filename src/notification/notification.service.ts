@@ -50,32 +50,31 @@ export class NotificationService {
   }
 
   private async sendNotifications(userId: number, message: string) {
-
     const [settings, user] = await Promise.all([
       this.databaseService.client.communicationSettings.findUnique({
         where: { userId },
       }),
       this.databaseService.client.user.findUnique({
         where: { id: userId },
-        select: { email: true, phone: true }, 
+        select: { email: true, phone: true },
       }),
     ]);
-  
+
     if (!user) {
       throw new Error('User not found');
     }
 
     if (settings?.notifyViaEmail && user.email) {
       await this.sendNotification({
-        recipient: user.email, 
+        recipient: user.email,
         message,
         type: NotificationType.EMAIL,
       });
     }
-  
+
     if (settings?.notifyViaSms && user.phone) {
       await this.sendNotification({
-        recipient: user.phone, 
+        recipient: user.phone,
         message,
         type: NotificationType.SMS,
       });

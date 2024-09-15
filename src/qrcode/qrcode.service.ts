@@ -3,7 +3,6 @@ import * as QRCode from 'qrcode';
 
 @Injectable()
 export class QRCodeService {
-
   async generateQRCode(data: string): Promise<string> {
     try {
       const qrCodeDataURL = await QRCode.toDataURL(data);

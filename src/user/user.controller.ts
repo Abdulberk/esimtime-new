@@ -42,7 +42,7 @@ export class UserController {
     @Body() updateSettingsDto: UpdateCommunicationSettingsDto,
   ) {
     const userId = req?.user?.sub;
-    console.log(userId)
+    console.log(userId);
     return this.userService.updateCommunicationSettings(
       userId,
       updateSettingsDto,

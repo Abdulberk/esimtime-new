@@ -51,6 +51,7 @@ export class ProductService {
           },
         },
       );
+
       console.log('Plan Type created');
       console.log(planTypeResponse);
 
@@ -62,6 +63,23 @@ export class ProductService {
       }
 
       const planTypeData = planTypeResponse.data.plan_type;
+
+      const newPlanType = await this.databaseService.client.planType.create({
+        data: {
+          id: planTypeData.uid,
+          name: planTypeData.name,
+          dataQuotaMb: planTypeData.data_quota_mb,
+          validityDays: planTypeData.validity_days,
+          countries: planTypeData.countries_enabled,
+          policyId: planTypeData.policy_id,
+        },
+      });
+
+      if (!newPlanType) {
+        throw new InternalServerErrorException(
+          'Failed to save Plan Type to the database.',
+        );
+      }
 
       const productTemplate =
         await this.databaseService.client.productTemplate.create({
@@ -76,7 +94,7 @@ export class ProductService {
             validityDays,
             price,
             inShowCase: inShowcase,
-            planTypeId: planTypeData.uid,
+            planTypeId: newPlanType.id,
           },
         });
 

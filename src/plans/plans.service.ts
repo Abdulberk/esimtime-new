@@ -11,7 +11,13 @@ import { DatabaseService } from 'src/database/database.service';
 import axios from 'axios';
 import { ConfigService } from '@nestjs/config';
 import { SchedulerService } from 'src/scheduler/scheduler.service';
-import { EsimState, Plan, PlanStatus } from '@prisma/client';
+import {
+  EsimState,
+  OrderStatus,
+  Plan,
+  PlanStatus,
+  ProductTemplate,
+} from '@prisma/client';
 import { Esim, EsimResponse } from './interfaces/esim-response.interface';
 import { PlanResponse } from './interfaces/plan-response.interface';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -21,7 +27,7 @@ import {
 } from 'src/notification/dto/notification-payload.dto';
 import { NotificationService } from 'src/notification/notification.service';
 import { QRCodeService } from 'src/qrcode/qrcode.service';
-import { SafeString } from 'handlebars'
+import { SafeString } from 'handlebars';
 
 interface CreateEsim {
   iccid: string;
@@ -43,62 +49,130 @@ export class PlansService {
 
   async purchasePlan(
     userId: number,
-    planTypeId: string,
-    amount: number,
+    productId: number,
     createEsim: boolean,
     esimDetails: { region: string; tag?: string; customer_id?: string },
     existingEsimIccid?: string,
     start_time?: string,
     autoRecharge: boolean = false,
   ) {
+    const productTemplate = await this.getProduct(productId);
+
     await this.validateInput(
       userId,
-      amount,
+      productTemplate.price,
       createEsim,
       existingEsimIccid,
       esimDetails,
     );
 
-    const planTypeData = await this.fetchPlanType(planTypeId);
+    const planTypeData = await this.fetchPlanType(productTemplate.planTypeId);
+    return await this.databaseService.client.$transaction(
+      async (prisma) => {
+        const order = await prisma.order.create({
+          data: {
+            userId: userId,
+            productId: productTemplate.id,
+            amount: productTemplate.price,
+            currency: 'USD',
+            status: OrderStatus.PENDING,
+          },
+        });
 
-    const esim = await this.handleEsimCreationOrUpdate(
-      createEsim,
-      existingEsimIccid,
-      userId,
-      esimDetails,
+        try {
+          const esim = await this.handleEsimCreationOrUpdate(
+            createEsim,
+            existingEsimIccid,
+            userId,
+            esimDetails,
+          );
+
+          let planResult;
+          if (start_time) {
+            planResult = this.schedulePlanActivation(
+              prisma,
+              esim,
+              productTemplate.planTypeId,
+              userId,
+              productTemplate.price,
+              esimDetails.customer_id,
+              start_time,
+              planTypeData,
+              autoRecharge,
+            );
+          } else {
+            planResult = await this.activatePlan(
+              prisma,
+              esim,
+              productTemplate.planTypeId,
+              userId,
+              productTemplate.price,
+              esimDetails.customer_id,
+              autoRecharge,
+            );
+          }
+
+          const updatedUser = await prisma.user.update({
+            where: { id: userId },
+            data: {
+              balance: {
+                update: {
+                  balance: {
+                    decrement: productTemplate.price,
+                  },
+                },
+              },
+            },
+            select: { balance: true },
+          });
+
+          await prisma.order.update({
+            where: { id: order.id },
+            data: { status: OrderStatus.COMPLETED },
+          });
+
+          const activationCode = esim.activationCode;
+          const qrCodeDataURL =
+            await this.qrcodeService.generateQRCode(activationCode);
+          await this.sendConfirmationEmail(userId, qrCodeDataURL);
+
+          return {
+            order,
+            plan: {
+              ...planResult,
+              dataQuotaBytes: planResult.dataQuotaBytes.toString(),
+              dataBytesRemaining: planResult.dataBytesRemaining.toString(),
+            },
+            user: updatedUser,
+            message: 'Plan successfully purchased and eSIM created.',
+          };
+        } catch (error) {
+          await prisma.order.update({
+            where: { id: order.id },
+            data: { status: OrderStatus.FAILED },
+          });
+
+          this.logger.error(
+            `Plan purchase failed for Order ID: ${order.id}, User ID: ${userId}. Error: ${error.message}`,
+            error.stack,
+          );
+
+          if (
+            error instanceof BadRequestException ||
+            error instanceof NotFoundException
+          ) {
+            throw error;
+          }
+
+          throw new InternalServerErrorException(
+            'Plan satın alma işlemi sırasında bir hata oluştu.',
+          );
+        }
+      },
+      {
+        timeout: 15000,
+      },
     );
-
-    let result;
-    if (start_time) {
-      result = this.schedulePlanActivation(
-        esim,
-        planTypeId,
-        userId,
-        amount,
-        esimDetails.customer_id,
-        start_time,
-        planTypeData,
-        autoRecharge,
-      );
-    } else {
-      result = await this.activatePlan(
-        esim,
-        planTypeId,
-        userId,
-        amount,
-        esimDetails.customer_id,
-        autoRecharge,
-      );
-    }
-
-    const activationCode = esim.activationCode;
-
-    const qrCodeDataURL =
-      await this.qrcodeService.generateQRCode(activationCode);
-
-    await this.sendConfirmationEmail(userId, qrCodeDataURL);
-
-    return result;
   }
 
   private async sendConfirmationEmail(userId: number, qrCodeDataURL: string) {
@@ -126,37 +200,108 @@ export class PlansService {
     });
   }
 
-  private async validateInput(
-    userId: number,
-    amount: number,
-    createEsim: boolean,
-    existingEsimIccid?: string,
-    esimDetails?: { customer_id?: string },
-  ) {
-    if (esimDetails?.customer_id) {
-      await this.validateCustomer(esimDetails.customer_id);
-    }
+  private async getProduct(productId: number): Promise<ProductTemplate> {
+    try {
+      const productTemplate =
+        await this.databaseService.client.productTemplate.findUnique({
+          where: { id: productId },
+          include: { planType: true },
+        });
 
-    const user = await this.databaseService.client.user.findUnique({
-      where: { id: userId },
-      include: { balance: true },
-    });
+      if (!productTemplate) {
+        throw new NotFoundException('Product not found');
+      }
 
-    if (user.balance?.balance < amount) {
-      throw new HttpException('Yetersiz bakiye', HttpStatus.BAD_REQUEST);
-    }
+      const planTypeData = await this.fetchPlanType(productTemplate.planTypeId);
 
-    if (createEsim && existingEsimIccid) {
-      throw new HttpException(
-        'Hem existingEsimIccid hem de createEsim parametreleri aynı anda sağlanamaz.',
-        HttpStatus.BAD_REQUEST,
+      await this.databaseService.client.planType.upsert({
+        where: { id: productTemplate.planTypeId },
+        update: this.mapPlanTypeData(planTypeData),
+        create: {
+          id: productTemplate.planTypeId,
+          ...this.mapPlanTypeData(planTypeData),
+        },
+      });
+
+      return productTemplate;
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        throw error;
+      }
+
+      this.logger.error(
+        `Product ID ${productId} retrieval failed: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException(
+        'An unexpected error occurred while retrieving the product.',
       );
     }
   }
 
-  private async fetchPlanType(planTypeId: string) {
+  private async validateInput(
+    userId: number,
+    productPrice: number,
+    createEsim: boolean,
+    existingEsimIccid?: string,
+    esimDetails?: { customer_id?: string },
+  ): Promise<void> {
     try {
-      const planTypeResponse = await axios.get(
+      if (createEsim && existingEsimIccid) {
+        throw new BadRequestException(
+          'Hem existingEsimIccid hem de createEsim parametreleri aynı anda sağlanamaz.',
+        );
+      }
+
+      if (esimDetails?.customer_id) {
+        await this.validateCustomer(esimDetails.customer_id);
+      }
+
+      const user = await this.databaseService.client.user.findUnique({
+        where: { id: userId },
+        include: { balance: true },
+      });
+
+      if (!user) {
+        throw new NotFoundException(
+          `Kullanıcı bulunamadı. Kullanıcı ID: ${userId}`,
+        );
+      }
+
+      if (!user.balance) {
+        throw new BadRequestException(
+          'Kullanıcının bakiye bilgisi bulunamadı.',
+        );
+      }
+
+      const userBalance = user?.balance?.balance;
+      if (userBalance < productPrice) {
+        throw new BadRequestException(
+          `Yetersiz bakiye. Bu ürünü satın almak için en az ${productPrice} birim bakiyeye ihtiyacınız var.`,
+        );
+      }
+    } catch (error) {
+      if (
+        error instanceof BadRequestException ||
+        error instanceof NotFoundException ||
+        error instanceof HttpException
+      ) {
+        throw error;
+      }
+
+      this.logger.error(
+        `Girdi doğrulaması başarısız oldu. Kullanıcı ID: ${userId}, Hata: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException(
+        'Girdi doğrulaması sırasında beklenmeyen bir hata oluştu.',
+      );
+    }
+  }
+
+  private async fetchPlanType(planTypeId: string): Promise<any> {
+    try {
+      const response = await axios.get(
         `https://api.maya.net/connectivity/v1/plan-type/${planTypeId}`,
         {
           headers: {
@@ -166,27 +311,24 @@ export class PlansService {
         },
       );
 
-      if (planTypeResponse.status !== 200) {
+      if (response.status !== 200) {
         throw new HttpException(
-          `Plan Type doğrulanamadı: ${planTypeResponse.data.message}`,
+          `Plan Type validation failed: ${response.data.message}`,
           HttpStatus.BAD_REQUEST,
         );
       }
 
-      const planTypeData = planTypeResponse.data.plan_type;
-
-      await this.databaseService.client.planType.upsert({
-        where: { id: planTypeId },
-        update: this.mapPlanTypeData(planTypeData),
-        create: { id: planTypeId, ...this.mapPlanTypeData(planTypeData) },
-      });
-
-      return planTypeData;
+      return response.data.plan_type;
     } catch (error) {
-      this.logger.error('Error in fetchPlanType:', error.message);
-      throw new HttpException(
-        `Plan Type doğrulanamadı: ${error.response?.data?.message || error.message}`,
-        HttpStatus.BAD_REQUEST,
+      this.logger.error(
+        `Failed to fetch PlanType ID ${planTypeId}: ${error.message}`,
+        error.stack,
+      );
+      if (error.response && error.response.status === 404) {
+        throw new NotFoundException('Plan Type not found');
+      }
+      throw new InternalServerErrorException(
+        'An error occurred while fetching the plan type.',
       );
     }
   }
@@ -362,6 +504,7 @@ export class PlansService {
   }
 
   private schedulePlanActivation(
+    prisma: any,
     esim: CreateEsim,
     planTypeId: string,
     userId: number,
@@ -377,6 +520,7 @@ export class PlansService {
       cronTime,
       async () => {
         const result = await this.activatePlan(
+          prisma,
           esim,
           planTypeId,
           userId,
@@ -413,6 +557,7 @@ export class PlansService {
   }
 
   private async activatePlan(
+    prisma: any,
     esim: CreateEsim,
     planTypeId: string,
     userId: number,
@@ -433,14 +578,12 @@ export class PlansService {
       );
 
       if (planResponse.status !== 201) {
-        throw new HttpException(
+        throw new BadRequestException(
           `Plan eklenemedi: ${planResponse.data.message}`,
-          HttpStatus.BAD_REQUEST,
         );
       }
 
-      const planData: PlanResponse = planResponse?.data;
-      console.log(planData);
+      const planData: PlanResponse = planResponse.data;
 
       const dataQuotaBytes = BigInt(planData.plan.data_quota_bytes);
       const dataBytesRemaining = BigInt(planData.plan.data_bytes_remaining);
@@ -458,7 +601,7 @@ export class PlansService {
         this.logger.warn('Plan type validity_days bulunamadı.');
       }
 
-      const plan = await this.databaseService.client.plan.create({
+      const plan = await prisma.plan.create({
         data: {
           mayaId: planData.plan.id,
           user: { connect: { id: userId } },
@@ -473,6 +616,7 @@ export class PlansService {
           dataBytesRemaining: dataBytesRemaining,
           countriesEnabled: planData.plan.countries_enabled,
           autoRecharge: autoRecharge,
+          price: amount,
         },
       });
 
@@ -485,38 +629,22 @@ export class PlansService {
         );
       }
 
-      const updatedUser = await this.databaseService.client.user.update({
-        where: { id: userId },
-        data: { balance: { update: { balance: { decrement: amount } } } },
-        include: { balance: true },
-      });
+      return plan;
+    } catch (error) {
+      this.logger.error(
+        `Plan activation failed: ${error.message}`,
+        error.stack,
+      );
 
-      if (autoRecharge) {
-        const endTimeString = plan.endTime?.toISOString();
-        if (endTimeString) {
-          this.schedulePlanRenewal(userId, esim.iccid, plan.id, endTimeString);
-        } else {
-          this.logger.error('End time for plan is not defined or invalid');
-        }
+      if (error.response && error.response.status === 400) {
+        throw new BadRequestException(
+          'Invalid data provided for plan activation.',
+        );
       }
 
-      return {
-        planId: plan.id,
-        userId: plan.userId,
-        esimId: plan.esimId,
-        planTypeId: plan.planTypeId,
-        status: plan.status,
-        balance: updatedUser.balance?.balance,
-        startTime: plan.startTime,
-        endTime: plan.endTime,
-        networkStatus: plan.networkStatus,
-        dataQuotaBytes: plan.dataQuotaBytes.toString(),
-        dataBytesRemaining: plan.dataBytesRemaining.toString(),
-        countriesEnabled: plan.countriesEnabled,
-        message: 'Plan successfully purchased and eSIM created.',
-      };
-    } catch (error) {
-      throw new HttpException(error.message, HttpStatus.BAD_REQUEST);
+      throw new InternalServerErrorException(
+        'An error occurred while activating the plan.',
+      );
     }
   }
 

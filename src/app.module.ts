@@ -20,6 +20,7 @@ import { NotificationModule } from './notification/notification.module';
 import { TelegramModule } from './telegram/telegram.module';
 import { OtpModule } from './otp/otp.module';
 import { QrcodeModule } from './qrcode/qrcode.module';
+import { StatisticsModule } from './statistics/statistics.module';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { QrcodeModule } from './qrcode/qrcode.module';
     OtpModule,
     RedisModule,
     QrcodeModule,
+    StatisticsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -65,8 +65,6 @@ export class UserService {
     userId: number,
     updateSettingsDto: UpdateCommunicationSettingsDto,
   ) {
-    
-
     return this.databaseService.client.communicationSettings.update({
       where: { userId },
       data: updateSettingsDto,

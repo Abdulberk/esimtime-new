@@ -27,8 +27,7 @@ export class PlansController {
     @Req() req: Request,
   ): Promise<any> {
     const {
-      planTypeId,
-      amount,
+      productId,
       createEsim,
       esimDetails,
       existingEsimIccid,
@@ -40,8 +39,7 @@ export class PlansController {
     try {
       const result = await this.plansService.purchasePlan(
         userId,
-        planTypeId,
-        amount,
+        productId,
         createEsim,
         esimDetails,
         existingEsimIccid,

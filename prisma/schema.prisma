@@ -28,6 +28,7 @@ model User {
   isEmailVerified Boolean @default(false)
   otpSecret String ?
   communicationSettings CommunicationSettings ?
+  orders Order[]
 
 
 
@@ -106,6 +107,30 @@ model Esim {
    @@index([manualCode])
    @@index([userId])
 }
+
+model Order {
+  id             Int              @id @default(autoincrement())
+  userId         Int
+  user           User             @relation(fields: [userId], references: [id])
+  productId      Int
+  product        ProductTemplate  @relation(fields: [productId], references: [id])
+  amount         Float
+  currency       String           @default("USD")
+  status         OrderStatus      @default(PENDING)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([userId])
+  @@index([productId])
+  @@index([status])
+}
+
+enum OrderStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
 model Plan {
   id            String    @id @default(cuid())
   userId        Int
@@ -127,6 +152,7 @@ model Plan {
   dataBytesRemaining  BigInt?
   dataBytesUsedPercent  Float?
   countriesEnabled    String[]
+  price               Float ?
 
 
   createdAt     DateTime  @default(now())
@@ -228,8 +254,11 @@ model ProductTemplate {
   maxDataAllowance  Int
   validityDays  Int
   price Float
-  planTypeId    String
+  planTypeId    String ?
   inShowCase    Boolean   @default(true)
+  planType          PlanType  ?       @relation(fields: [planTypeId], references: [id])
+  orders            Order[]
+
 
 
   @@index([templateName])
@@ -262,6 +291,9 @@ model PlanType {
   plans         Plan[]
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
+    productTemplates ProductTemplate[]
+
+
 
   @@index([name])
   @@index([dataQuotaMb])
