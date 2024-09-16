@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -143,6 +144,49 @@ export class CustomerService {
 
       throw new HttpException(
         `Customer creation failed: ${developerMessage}`,
+        status,
+      );
+    }
+  }
+
+  async deleteCustomer(id: number): Promise<{ message: string }> {
+    try {
+      const customer = await this.databaseService.client.customer.findUnique({
+        where: { id },
+      });
+
+      if (!customer) {
+        throw new UnauthorizedException('Customer not found.');
+      }
+
+      const mayaResponse = await axios.delete(
+        `https://api.maya.net/connectivity/v1/customer/${customer.mayaId}`,
+        {
+          headers: {
+            Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+
+      if (mayaResponse.status !== HttpStatus.NO_CONTENT) {
+        throw new BadRequestException(`Failed to delete customer from Maya API: ${mayaResponse.data.message}`)
+      }
+
+      await this.databaseService.client.customer.delete({
+        where: { id },
+      });
+
+      return {
+        message:
+          'Customer deleted successfully from both local database and Maya API.',
+      };
+    } catch (error) {
+      const status = error.response?.status || InternalServerErrorException
+      const developerMessage = error.response?.data?.message || error.message;
+
+      throw new HttpException(
+        `Failed to delete customer: ${developerMessage}`,
         status,
       );
     }

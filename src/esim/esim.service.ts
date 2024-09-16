@@ -4,6 +4,7 @@ import {
   HttpStatus,
   BadRequestException,
   InternalServerErrorException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import axios from 'axios';
 import { ConfigService } from '@nestjs/config';
@@ -139,5 +140,65 @@ export class EsimService {
       where: { user: { phone } },
       cacheStrategy: { ttl: 60 },
     });
+  }
+
+  async deleteEsim(
+    iccid: string,
+    userId: number,
+  ): Promise<{ message: string }> {
+    try {
+      const esim = await this.databaseService.client.esim.findFirst({
+        where: {
+          iccid,
+          userId,
+        },
+        include: {
+          plan: true,
+        },
+      });
+
+      if (!esim) {
+        throw new UnauthorizedException(
+          'You do not have permission to delete this eSIM.',
+        );
+      }
+
+      const mayaResponse = await axios.delete(
+        `https://api.maya.net/connectivity/v1/esim/${iccid}`,
+        {
+          headers: {
+            Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+
+      if (mayaResponse.status !== HttpStatus.NO_CONTENT) {
+        throw new BadRequestException(
+          `Failed to delete eSIM from Maya API: ${mayaResponse.data.message}`,
+        );
+      }
+
+      await this.databaseService.client.plan.deleteMany({
+        where: { esimId: esim.id },
+      });
+
+      await this.databaseService.client.esim.delete({
+        where: { iccid },
+      });
+
+      return {
+        message:
+          'eSIM and its related plans deleted successfully from both local database and Maya API.',
+      };
+    } catch (error) {
+      const status = error.response?.status || InternalServerErrorException;
+      const developerMessage = error.response?.data?.message || error.message;
+
+      throw new HttpException(
+        `Failed to delete eSIM: ${developerMessage}`,
+        status,
+      );
+    }
   }
 }

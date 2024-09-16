@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Get, UseGuards } from '@nestjs/common';
+import { Controller, Post, Body, Get, UseGuards, Delete, Param, Req } from '@nestjs/common';
 import { EsimService } from './esim.service';
 import { CreateEsimDto } from './dto/create-esim.dto';
 import { SendSMSDto } from './dto/send-sms.dto';
@@ -25,5 +25,13 @@ export class EsimController {
   async findByIccid(@Body() findEsimByIccidDto: FindEsimByIccidDto) {
     const { iccid } = findEsimByIccidDto;
     return this.esimService.findByIccid(iccid);
+  }
+
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.USER, Role.ADMIN)
+  @Delete(':iccid')
+  async deleteEsim(@Param('iccid') iccid: string, @Req() req:any) {
+    const userId = req.user.sub;
+    return this.esimService.deleteEsim(iccid, userId);
   }
 }
