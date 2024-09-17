@@ -20,7 +20,9 @@
     "test:e2e": "jest --config ./test/jest-e2e.json"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.651.1",
     "@aws-sdk/client-sns": "^3.637.0",
+    "@aws-sdk/s3-request-presigner": "^3.651.1",
     "@nestjs-modules/mailer": "^2.0.2",
     "@nestjs/common": "^10.0.0",
     "@nestjs/config": "^3.2.3",
@@ -30,6 +32,7 @@
     "@nestjs/schedule": "^4.1.0",
     "@prisma/client": "^5.17.0",
     "@prisma/extension-accelerate": "^1.1.0",
+    "aws-sdk": "^2.1691.0",
     "axios": "^1.7.3",
     "bcrypt": "^5.1.1",
     "class-transformer": "^0.5.1",

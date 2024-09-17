@@ -21,6 +21,7 @@ import { TelegramModule } from './telegram/telegram.module';
 import { OtpModule } from './otp/otp.module';
 import { QrcodeModule } from './qrcode/qrcode.module';
 import { StatisticsModule } from './statistics/statistics.module';
+import { S3Module } from './s3/s3.module';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { StatisticsModule } from './statistics/statistics.module';
     RedisModule,
     QrcodeModule,
     StatisticsModule,
+    S3Module,
   ],
   controllers: [AppController],
   providers: [AppService],
