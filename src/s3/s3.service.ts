@@ -52,3 +52,5 @@ export class S3Service {
     return getSignedUrl(this.s3Client, command, { expiresIn });
   }
 }
+
+

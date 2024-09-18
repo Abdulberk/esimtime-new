@@ -28,6 +28,7 @@ import {
 import { NotificationService } from 'src/notification/notification.service';
 import { QRCodeService } from 'src/qrcode/qrcode.service';
 import { SafeString } from 'handlebars';
+import { S3Service } from 'src/s3/s3.service';
 
 interface CreateEsim {
   iccid: string;
@@ -45,7 +46,29 @@ export class PlansService {
     private readonly schedulerService: SchedulerService,
     private readonly notificationService: NotificationService,
     private readonly qrcodeService: QRCodeService,
+    private readonly s3Service: S3Service,
   ) {}
+
+  private async uploadQRCodeToS3(
+    qrCodeDataURL: string,
+    key: string,
+  ): Promise<string> {
+    const base64Data = qrCodeDataURL.replace(/^data:image\/png;base64,/, '');
+    const buffer = Buffer.from(base64Data, 'base64');
+
+    const uploadUrl = await this.s3Service.getPresignedUploadUrl(
+      key,
+      'image/png',
+    );
+    await axios.put(uploadUrl, buffer, {
+      headers: {
+        'Content-Type': 'image/png',
+      },
+    });
+
+    const downloadUrl = await this.s3Service.getPresignedDownloadUrl(key);
+    return downloadUrl;
+  }
 
   async purchasePlan(
     userId: number,
@@ -188,14 +211,14 @@ export class PlansService {
       throw new Error('Kullanıcı email bilgisi bulunamadı.');
     }
 
-    const imageURL = new SafeString(qrCodeDataURL);
+    const s3QrCodeUrl = await this.uploadQRCodeToS3(qrCodeDataURL, `qrcodes/${userId}/qrcode.png`);
 
     await this.notificationService.sendNotification({
       recipient: user.email,
       message: 'Plan satın alma işleminiz tamamlandı. QR kodunu okutunuz.',
       subject: 'Plan Satın Alma Onayı ve QR Kodu',
       type: NotificationType.EMAIL,
-      context: { qrCode: imageURL },
+      context: { qrCode: s3QrCodeUrl },
       template: 'plan-purchase-confirmation',
     });
   }
