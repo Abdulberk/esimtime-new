@@ -66,9 +66,15 @@ export class PlansService {
       },
     });
 
-    const downloadUrl = await this.s3Service.getPresignedDownloadUrl(key);
-    return downloadUrl;
+    const cloudFrontUrl = this.getCloudFrontUrl(key);
+    return cloudFrontUrl;
   }
+
+  private getCloudFrontUrl(key: string): string {
+    const cloudFrontDomain = this.configService.get<string>('CLOUDFRONT_DOMAIN');
+    return `${cloudFrontDomain}/${key}`;
+  }
+  
 
   async purchasePlan(
     userId: number,

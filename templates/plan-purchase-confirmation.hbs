@@ -25,6 +25,14 @@
         text-align: center;
         margin: 20px 0;
       }
+      .plan-details {
+        margin-top: 20px;
+        padding: 10px;
+        border-top: 1px solid #ddd;
+      }
+      .plan-details h3 {
+        margin-bottom: 10px;
+      }
       .footer {
         text-align: center;
         margin-top: 20px;
@@ -43,6 +51,12 @@
       <p>Aşağıdaki QR kodunu kullanarak eSIM'inizi cihazınıza yükleyebilirsiniz:</p>
       <div class="qr-code">
         <img src="{{qrCode}}" alt="QR Code" />
+      </div>
+      <div class="plan-details">
+        <h3>Satın Alınan Plan Detayları:</h3>
+        <p><strong>Plan Adı:</strong> {{planName}}</p>
+        <p><strong>Veri Kotası:</strong> {{dataQuota}} MB</p>
+        <p><strong>Geçerlilik Süresi:</strong> {{validityDays}} gün</p>
       </div>
       <p>Herhangi bir sorun yaşarsanız, lütfen bizimle iletişime geçmekten çekinmeyin.</p>
       <p>Teşekkürler,</p>
