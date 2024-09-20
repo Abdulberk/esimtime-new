@@ -71,10 +71,10 @@ export class PlansService {
   }
 
   private getCloudFrontUrl(key: string): string {
-    const cloudFrontDomain = this.configService.get<string>('CLOUDFRONT_DOMAIN');
+    const cloudFrontDomain =
+      this.configService.get<string>('CLOUDFRONT_DOMAIN');
     return `${cloudFrontDomain}/${key}`;
   }
-  
 
   async purchasePlan(
     userId: number,
@@ -94,8 +94,43 @@ export class PlansService {
       existingEsimIccid,
       esimDetails,
     );
-
+  
     const planTypeData = await this.fetchPlanType(productTemplate.planTypeId);
+  
+    // Transaction dışında eSIM yaratma ve işlem hazırlıkları
+    const esim = await this.handleEsimCreationOrUpdate(
+      createEsim,
+      existingEsimIccid,
+      userId,
+      esimDetails,
+    );
+  
+    let planResult;
+    if (start_time) {
+      planResult = this.schedulePlanActivation(
+        undefined,
+        esim,
+        productTemplate.planTypeId,
+        userId,
+        productTemplate.price,
+        esimDetails.customer_id,
+        start_time,
+        planTypeData,
+        autoRecharge,
+      );
+    } else {
+      planResult = await this.activatePlan(
+        undefined,
+        esim,
+        productTemplate.planTypeId,
+        userId,
+        productTemplate.price,
+        esimDetails.customer_id,
+        autoRecharge,
+      );
+    }
+  
+   
     return await this.databaseService.client.$transaction(
       async (prisma) => {
         const order = await prisma.order.create({
@@ -107,99 +142,44 @@ export class PlansService {
             status: OrderStatus.PENDING,
           },
         });
-
-        try {
-          const esim = await this.handleEsimCreationOrUpdate(
-            createEsim,
-            existingEsimIccid,
-            userId,
-            esimDetails,
-          );
-
-          let planResult;
-          if (start_time) {
-            planResult = this.schedulePlanActivation(
-              prisma,
-              esim,
-              productTemplate.planTypeId,
-              userId,
-              productTemplate.price,
-              esimDetails.customer_id,
-              start_time,
-              planTypeData,
-              autoRecharge,
-            );
-          } else {
-            planResult = await this.activatePlan(
-              prisma,
-              esim,
-              productTemplate.planTypeId,
-              userId,
-              productTemplate.price,
-              esimDetails.customer_id,
-              autoRecharge,
-            );
-          }
-
-          const updatedUser = await prisma.user.update({
-            where: { id: userId },
-            data: {
-              balance: {
-                update: {
-                  balance: {
-                    decrement: productTemplate.price,
-                  },
+  
+        const updatedUser = await prisma.user.update({
+          where: { id: userId },
+          data: {
+            balance: {
+              update: {
+                balance: {
+                  decrement: productTemplate.price,
                 },
               },
             },
-            select: { balance: true },
-          });
-
-          await prisma.order.update({
-            where: { id: order.id },
-            data: { status: OrderStatus.COMPLETED },
-          });
-
-          const activationCode = esim.activationCode;
-          const qrCodeDataURL =
-            await this.qrcodeService.generateQRCode(activationCode);
-          await this.sendConfirmationEmail(userId, qrCodeDataURL);
-
-          return {
-            order,
-            plan: {
-              ...planResult,
-              dataQuotaBytes: planResult.dataQuotaBytes.toString(),
-              dataBytesRemaining: planResult.dataBytesRemaining.toString(),
-            },
-            user: updatedUser,
-            message: 'Plan successfully purchased and eSIM created.',
-          };
-        } catch (error) {
-          await prisma.order.update({
-            where: { id: order.id },
-            data: { status: OrderStatus.FAILED },
-          });
-
-          this.logger.error(
-            `Plan purchase failed for Order ID: ${order.id}, User ID: ${userId}. Error: ${error.message}`,
-            error.stack,
-          );
-
-          if (
-            error instanceof BadRequestException ||
-            error instanceof NotFoundException
-          ) {
-            throw error;
-          }
-
-          throw new InternalServerErrorException(
-            'Plan satın alma işlemi sırasında bir hata oluştu.',
-          );
-        }
+          },
+          select: { balance: true },
+        });
+  
+        await prisma.order.update({
+          where: { id: order.id },
+          data: { status: OrderStatus.COMPLETED },
+        });
+  
+       
+        const activationCode = esim.activationCode;
+        const qrCodeDataURL = await this.qrcodeService.generateQRCode(activationCode);
+        await this.sendConfirmationEmail(userId, qrCodeDataURL);
+  
+        return {
+          order,
+          plan: {
+            ...planResult,
+            dataQuotaBytes: planResult.dataQuotaBytes.toString(),
+            dataBytesRemaining: planResult.dataBytesRemaining.toString(),
+          },
+          user: updatedUser,
+          message: 'Plan successfully purchased and eSIM created.',
+        };
       },
       {
-        timeout: 15000,
+        timeout: 10000, 
       },
     );
   }
@@ -217,7 +197,10 @@ export class PlansService {
       throw new Error('Kullanıcı email bilgisi bulunamadı.');
     }
 
-    const s3QrCodeUrl = await this.uploadQRCodeToS3(qrCodeDataURL, `qrcodes/${userId}/qrcode.png`);
+    const s3QrCodeUrl = await this.uploadQRCodeToS3(
+      qrCodeDataURL,
+      `qrcodes/${userId}/qrcode.png`,
+    );
 
     await this.notificationService.sendNotification({
       recipient: user.email,
@@ -606,6 +589,8 @@ export class PlansService {
         },
       );
 
+      this.logger.log('Plan Activation Response:', planResponse.data);
+
       if (planResponse.status !== 201) {
         throw new BadRequestException(
           `Plan eklenemedi: ${planResponse.data.message}`,
@@ -613,6 +598,10 @@ export class PlansService {
       }
 
       const planData: PlanResponse = planResponse.data;
+
+      if (!planData.plan) {
+        throw new InternalServerErrorException('Plan bilgisi yanıt içinde bulunamadı.');
+      }
 
       const dataQuotaBytes = BigInt(planData.plan.data_quota_bytes);
       const dataBytesRemaining = BigInt(planData.plan.data_bytes_remaining);

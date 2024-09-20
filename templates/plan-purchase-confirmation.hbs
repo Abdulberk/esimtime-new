@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Plan Satın Alma Onayı</title>
+    <title>Plan Purchase Confirmation</title>
     <style>
       body {
         font-family: Arial, sans-serif;
@@ -12,7 +12,7 @@
       }
       .container {
         max-width: 600px;
-        margin: 20px auto;
+        margin: 0 auto;
         padding: 20px;
         border: 1px solid #ddd;
         border-radius: 5px;
@@ -25,13 +25,11 @@
         text-align: center;
         margin: 20px 0;
       }
-      .plan-details {
-        margin-top: 20px;
-        padding: 10px;
-        border-top: 1px solid #ddd;
-      }
-      .plan-details h3 {
-        margin-bottom: 10px;
+      .highlight {
+        background-color: #ff00ff;
+        color: white;
+        padding: 5px;
+        font-weight: bold;
       }
       .footer {
         text-align: center;
@@ -39,30 +37,60 @@
         font-size: 0.8em;
         color: #999;
       }
+      .instructions {
+        margin-top: 30px;
+      }
     </style>
   </head>
   <body>
     <div class="container">
       <div class="header">
-        <h2>Plan Satın Alma Onayı</h2>
+        <img src="https://link-to-logo" alt="esimtime logo" style="width: 200px;" />
+        <h1>Plan Purchase Confirmation</h1>
       </div>
-      <p>Merhaba,</p>
-      <p>Plan satın alma işleminiz başarıyla tamamlandı.</p>
-      <p>Aşağıdaki QR kodunu kullanarak eSIM'inizi cihazınıza yükleyebilirsiniz:</p>
+
       <div class="qr-code">
-        <img src="{{qrCode}}" alt="QR Code" />
+        <img src="{{qrCodeUrl}}" alt="QR Code" style="width: 200px; height: 200px;" />
+        <p>Scan the QR Code with Your Device's Camera.</p>
       </div>
-      <div class="plan-details">
-        <h3>Satın Alınan Plan Detayları:</h3>
-        <p><strong>Plan Adı:</strong> {{planName}}</p>
-        <p><strong>Veri Kotası:</strong> {{dataQuota}} MB</p>
-        <p><strong>Geçerlilik Süresi:</strong> {{validityDays}} gün</p>
+
+      <p>
+        <span class="highlight">Activation code:</span> {{activationCode}}
+      </p>
+      <p>
+        <span class="highlight">SM-DP Address:</span> {{smdpAddress}}
+      </p>
+      <p>
+        <span class="highlight">APN:</span> {{apn}}
+      </p>
+      <p>
+        <span class="highlight">Starting Date of Plan:</span> {{planStartDate}}
+      </p>
+
+      <div class="instructions">
+        <h2>Important Information Before Activation</h2>
+        <p>Sn. {{userName}},</p>
+        <p>The data package you have purchased will be opened at your request when you receive it in order to avoid loss during the shipping process. All the necessary information for you to use your package easily and quickly is presented to you in this e-mail.</p>
+        <ol>
+          <li>
+            An internet connection is absolutely necessary to activate the plan you have purchased on your device. We recommend that you do the activation before going to your destination country, otherwise you will need to activate your plan by connecting to an internet network (WiFi) in the country you are going to, even temporarily, in order to activate your plan.
+          </li>
+          <li>
+            An eSIM is locked to the IMEI number of the device it was originally installed on, and it can't be installed on another device later. Be careful not to delete your installed plan unless the plan ends. eSIMs can only be installed twice on the SAME DEVICE. Deleting and installing more than twice prevents further installation.
+          </li>
+          <li>
+            Plan {{planDetails}} (If you want it to be active immediately, your plan is already active).
+          </li>
+          <li>
+            In order for your plan to work, your device's roaming setting must be turned on. Plans will not work on a device with roaming turned off. You can access the guide here: <a href="{{roamingLink}}">Open Roaming Settings</a>.
+          </li>
+        </ol>
       </div>
-      <p>Herhangi bir sorun yaşarsanız, lütfen bizimle iletişime geçmekten çekinmeyin.</p>
-      <p>Teşekkürler,</p>
-      <p>Destek Ekibi</p>
+
+      <p>Thank you for preferring eSIMTIME products.</p>
+
       <div class="footer">
-        <p>&copy; 2024 Şirket Adınız. Tüm hakları saklıdır.</p>
+        <p>&copy; 2024 esimtime. All rights reserved.</p>
       </div>
     </div>
   </body>
