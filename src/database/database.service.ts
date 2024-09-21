@@ -7,7 +7,7 @@ export class DatabaseService implements OnModuleInit {
     await prisma.$connect();
   }
 
-  get client() {
+  get prisma() {
     return prisma;
   }
 }

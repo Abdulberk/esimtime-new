@@ -1,97 +1,94 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
+<head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Plan Purchase Confirmation</title>
-    <style>
-      body {
-        font-family: Arial, sans-serif;
-        line-height: 1.6;
-        color: #333;
-      }
-      .container {
-        max-width: 600px;
-        margin: 0 auto;
-        padding: 20px;
-        border: 1px solid #ddd;
-        border-radius: 5px;
-      }
-      .header {
-        text-align: center;
-        margin-bottom: 20px;
-      }
-      .qr-code {
-        text-align: center;
-        margin: 20px 0;
-      }
-      .highlight {
-        background-color: #ff00ff;
-        color: white;
-        padding: 5px;
-        font-weight: bold;
-      }
-      .footer {
-        text-align: center;
-        margin-top: 20px;
-        font-size: 0.8em;
-        color: #999;
-      }
-      .instructions {
-        margin-top: 30px;
-      }
-    </style>
-  </head>
-  <body>
-    <div class="container">
-      <div class="header">
-        <img src="https://link-to-logo" alt="esimtime logo" style="width: 200px;" />
-        <h1>Plan Purchase Confirmation</h1>
-      </div>
+</head>
 
-      <div class="qr-code">
-        <img src="{{qrCodeUrl}}" alt="QR Code" style="width: 200px; height: 200px;" />
-        <p>Scan the QR Code with Your Device's Camera.</p>
-      </div>
+<body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0; box-sizing: border-box;">
+    <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #f7f7f7; padding: 20px;">
+        <tr>
+            <td align="center">
+                <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="600" style="background-color: #fff; border: 1px solid #ddd; border-radius: 5px; padding: 20px;">
+                
+                    <tr>
+                        <td align="center" style="padding: 10px;">
+                            <img src="https://do23ht5tkvefc.cloudfront.net/img/SingleLineLogo.png" style="width: 200px;" alt="eSIMTIME Logo" />
+                            <h1 style="font-size: 24px; color: #333; margin: 20px 0;">Plan Purchase Confirmation</h1>
+                        </td>
+                    </tr>
 
-      <p>
-        <span class="highlight">Activation code:</span> {{activationCode}}
-      </p>
-      <p>
-        <span class="highlight">SM-DP Address:</span> {{smdpAddress}}
-      </p>
-      <p>
-        <span class="highlight">APN:</span> {{apn}}
-      </p>
-      <p>
-        <span class="highlight">Starting Date of Plan:</span> {{planStartDate}}
-      </p>
+                  
+                    <tr>
+                        <td style="padding: 20px;">
+                            <table role="presentation" width="100%">
+                                <tr>
+                                    <td style="width: 50%; padding-right: 10px; text-align: center;">
+                                        <img src="{{qrCode}}" alt="QR Code" style="width: 150px; height: 150px; margin-bottom: 10px;" />
+                                        <p style="font-size: 14px; color: #333;">Scan the QR Code with Your Device's Camera.</p>
+                                    </td>
+                                    <td style="width: 50%; padding-left: 10px;">
+                                        <table role="presentation" width="100%">
+                                            <tr>
+                                                <td style="padding-bottom: 15px;">
+                                                    <p style="text-align:center; background-color: #153557; color: white; font-weight: bold; padding: 5px; margin: 0;">Activation Code</p>
+                                                    <b><p style="text-align:center; font-size: 14px; color: #333;">{{activationCode}}</p></b>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td style="padding-bottom: 15px;">
+                                                    <p style=" text-align:center; background-color: #153557; color: white; font-weight: bold; padding: 5px; margin: 0;">SM-DP Address</p>
+                                                    <b><p style="text-align:center; font-size: 14px; color: #333;">{{smdpAddress}}</p></b>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td>
+                                                    <p style="text-align:center; background-color: #153557; color: white; font-weight: bold; padding: 5px; margin: 0;">APN</p>
+                                                    <b><p style="text-align:center; font-size: 14px; color: #333;">{{apn}}</p></b>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
 
-      <div class="instructions">
-        <h2>Important Information Before Activation</h2>
-        <p>Sn. {{userName}},</p>
-        <p>The data package you have purchased will be opened at your request when you receive it in order to avoid loss during the shipping process. All the necessary information for you to use your package easily and quickly is presented to you in this e-mail.</p>
-        <ol>
-          <li>
-            An internet connection is absolutely necessary to activate the plan you have purchased on your device. We recommend that you do the activation before going to your destination country, otherwise you will need to activate your plan by connecting to an internet network (WiFi) in the country you are going to, even temporarily, in order to activate your plan.
-          </li>
-          <li>
-            An eSIM is locked to the IMEI number of the device it was originally installed on, and it can't be installed on another device later. Be careful not to delete your installed plan unless the plan ends. eSIMs can only be installed twice on the SAME DEVICE. Deleting and installing more than twice prevents further installation.
-          </li>
-          <li>
-            Plan {{planDetails}} (If you want it to be active immediately, your plan is already active).
-          </li>
-          <li>
-            In order for your plan to work, your device's roaming setting must be turned on. Plans will not work on a device with roaming turned off. You can access the guide here: <a href="{{roamingLink}}">Open Roaming Settings</a>.
-          </li>
-        </ol>
-      </div>
+                  
+                    <tr>
+                        <td style="padding: 20px 20px 0; text-align:center;">
+                            <p style="text-align:center; background-color: #153557; color: white; font-weight: bold; padding: 5px;">Starting Date of Plan</p>
+                          <b><p style="font-size: 14px; color: #333;">{{planStartDate}}</p></b>
+                        </td>
+                    </tr>
 
-      <p>Thank you for preferring eSIMTIME products.</p>
+                
+                    <tr>
+                        <td style="padding: 40px;">
+                            <h2 style="font-size: 18px; color: #333;">Important Information Before Activation</h2>
+                            <p style="font-size: 14px; color: #333;">Dear {{userName}},</p>
+                            <p style="font-size: 14px; color: #333;">The data package you have purchased will be opened at your request. All the necessary information for you to use your package easily and quickly is presented to you in this email.</p>
+                            <ol style="font-size: 14px; color: #333; padding-left: 20px;">
+                                <li>An internet connection is absolutely necessary to activate the plan you have purchased on your device. We recommend that you do the activation before going to your destination country, otherwise you will need to activate your plan by connecting to an internet network (WiFi) in the country you are going to, even temporarily, in order to activate your plan.</li>
+                                <li>An eSIM is locked to the IMEI number of the device it was originally installed on, and it can't be installed on another device later. You should be careful not to delete your installed plan unless the plan ends, e-SIMs  <b><span style = "color:red;">can only be installed 2 times on the SAME DEVICE</span></b>, eSIMs that have been deleted and installed more than 2 times cannot be installed again later.</li>
+                                <li>Plan {{planName}} (If you want it to be active immediately, then your plan is active)</li>
+                                <li>In order for your plan to work, your device's roaming setting must be turned on, plans will not work on a device that does not have roaming set turned on. You can access the<a href="https://www.esimtime.com/" style="color: #007bff;">file</a> related to opening the roaming settings.</li>
+                            </ol>
+                        </td>
+                    </tr>
 
-      <div class="footer">
-        <p>&copy; 2024 esimtime. All rights reserved.</p>
-      </div>
-    </div>
-  </body>
+                    
+                    <tr>
+                        <td align="center" style="padding: 20px;">
+                            <img src="https://do23ht5tkvefc.cloudfront.net/img/SingleLineLogo.png" style="width: 100px; height: auto;" alt="eSIMTIME Logo" />
+                            <p style="font-size: 14px; color: #333;">Thank you for choosing <b>eSIMTIME products</b>.</p>
+                            <p style="font-size: 12px; color: #999;">&copy; 2024 eSIMTIME. All rights reserved.</p>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
 </html>

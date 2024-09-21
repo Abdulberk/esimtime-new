@@ -30,7 +30,7 @@ export class NotificationService {
     dataBytesUsedPercent: number,
   ): Promise<void> {
     const settings =
-      await this.databaseService.client.communicationSettings.findUnique({
+      await this.databaseService.prisma.communicationSettings.findUnique({
         where: { userId },
       });
 
@@ -51,10 +51,10 @@ export class NotificationService {
 
   private async sendNotifications(userId: number, message: string) {
     const [settings, user] = await Promise.all([
-      this.databaseService.client.communicationSettings.findUnique({
+      this.databaseService.prisma.communicationSettings.findUnique({
         where: { userId },
       }),
-      this.databaseService.client.user.findUnique({
+      this.databaseService.prisma.user.findUnique({
         where: { id: userId },
         select: { email: true, phone: true },
       }),

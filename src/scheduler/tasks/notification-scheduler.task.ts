@@ -16,7 +16,7 @@ export class UserNotificationScheduler {
   async handleUserPlanNotifications() {
     this.logger.log('Starting hourly user plan notifications check...');
 
-    const usersWithPlans = await this.databaseService.client.user.findMany({
+    const usersWithPlans = await this.databaseService.prisma.user.findMany({
       include: {
         plans: true,
       },

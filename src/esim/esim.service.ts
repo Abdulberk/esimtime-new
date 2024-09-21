@@ -123,7 +123,7 @@ export class EsimService {
 
   async findByIccid(iccid: string): Promise<any> {
     try {
-      const esim = await this.databaseService.client.esim.findUnique({
+      const esim = await this.databaseService.prisma.esim.findUnique({
         where: {
           iccid,
         },
@@ -136,9 +136,8 @@ export class EsimService {
   }
 
   async findEsimsByPhoneNumber(phone: string): Promise<Esim[]> {
-    return this.databaseService.client.esim.findMany({
+    return this.databaseService.prisma.esim.findMany({
       where: { user: { phone } },
-      cacheStrategy: { ttl: 60 },
     });
   }
 
@@ -147,7 +146,7 @@ export class EsimService {
     userId: number,
   ): Promise<{ message: string }> {
     try {
-      const esim = await this.databaseService.client.esim.findFirst({
+      const esim = await this.databaseService.prisma.esim.findFirst({
         where: {
           iccid,
           userId,
@@ -179,11 +178,11 @@ export class EsimService {
         );
       }
 
-      await this.databaseService.client.plan.deleteMany({
+      await this.databaseService.prisma.plan.deleteMany({
         where: { esimId: esim.id },
       });
 
-      await this.databaseService.client.esim.delete({
+      await this.databaseService.prisma.esim.delete({
         where: { iccid },
       });
 

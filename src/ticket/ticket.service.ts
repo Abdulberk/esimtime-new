@@ -24,7 +24,7 @@ export class TicketService {
     priority: TicketPriority,
   ): Promise<Ticket> {
     try {
-      return await this.databaseService.client.ticket.create({
+      return await this.databaseService.prisma.ticket.create({
         data: {
           title,
           content,
@@ -39,7 +39,7 @@ export class TicketService {
 
   async getAllTickets(): Promise<Ticket[]> {
     try {
-      return await this.databaseService.client.ticket.findMany({
+      return await this.databaseService.prisma.ticket.findMany({
         include: {
           user: true,
           ticketComments: true,
@@ -51,7 +51,7 @@ export class TicketService {
   }
 
   private async isUserAdmin(userId: number): Promise<boolean> {
-    const user = await this.databaseService.client.user.findUnique({
+    const user = await this.databaseService.prisma.user.findUnique({
       where: { id: userId },
       select: { role: true },
     });
@@ -64,7 +64,7 @@ export class TicketService {
     status: TicketStatus,
   ): Promise<Ticket> {
     try {
-      const ticket = await this.databaseService.client.ticket.findUnique({
+      const ticket = await this.databaseService.prisma.ticket.findUnique({
         where: { id: ticketId },
       });
 
@@ -72,7 +72,7 @@ export class TicketService {
         throw new NotFoundException(`Ticket with ID ${ticketId} not found.`);
       }
 
-      return await this.databaseService.client.ticket.update({
+      return await this.databaseService.prisma.ticket.update({
         where: { id: ticketId },
         data: { status },
       });
@@ -90,7 +90,7 @@ export class TicketService {
     comment: string,
   ): Promise<TicketComment> {
     try {
-      const ticket = await this.databaseService.client.ticket.findUnique({
+      const ticket = await this.databaseService.prisma.ticket.findUnique({
         where: { id: ticketId },
       });
 
@@ -98,7 +98,7 @@ export class TicketService {
         throw new NotFoundException('Ticket not found.');
       }
 
-      return await this.databaseService.client.ticketComment.create({
+      return await this.databaseService.prisma.ticketComment.create({
         data: {
           comment,
           ticketId,
@@ -119,7 +119,7 @@ export class TicketService {
   }
   async getTicketById(ticketId: number, userId: number): Promise<Ticket> {
     try {
-      return await this.databaseService.client.ticket.findUnique({
+      return await this.databaseService.prisma.ticket.findUnique({
         where: { id: ticketId, userId },
         include: {
           user: true,

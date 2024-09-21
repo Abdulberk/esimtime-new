@@ -64,7 +64,7 @@ export class ProductService {
 
       const planTypeData = planTypeResponse.data.plan_type;
 
-      const newPlanType = await this.databaseService.client.planType.create({
+      const newPlanType = await this.databaseService.prisma.planType.create({
         data: {
           id: planTypeData.uid,
           name: planTypeData.name,
@@ -82,7 +82,7 @@ export class ProductService {
       }
 
       const productTemplate =
-        await this.databaseService.client.productTemplate.create({
+        await this.databaseService.prisma.productTemplate.create({
           data: {
             templateName,
             templateGroup,
@@ -116,7 +116,7 @@ export class ProductService {
   }
 
   async getAllProductTemplates() {
-    return await this.databaseService.client.productTemplate.findMany();
+    return await this.databaseService.prisma.productTemplate.findMany();
   }
 
   async filterProducts(query: FilterProductDTO) {
@@ -141,7 +141,7 @@ export class ProductService {
       }
 
       const products =
-        await this.databaseService.client.productTemplate.findMany({
+        await this.databaseService.prisma.productTemplate.findMany({
           where: whereClause,
         });
 
@@ -174,8 +174,9 @@ export class ProductService {
     return null;
   }
 
+  
   async getProductById(id: number) {
-    return this.databaseService.client.productTemplate.findUnique({
+    return this.databaseService.prisma.productTemplate.findUnique({
       where: { id },
     });
   }

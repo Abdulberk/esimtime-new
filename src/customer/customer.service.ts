@@ -25,7 +25,7 @@ export class CustomerService {
 
   async getCustomers(): Promise<Customer[]> {
     try {
-      const customers = await this.databaseService.client.customer.findMany({
+      const customers = await this.databaseService.prisma.customer.findMany({
         include: {
           esims: {
             include: {
@@ -53,7 +53,7 @@ export class CustomerService {
 
   async getCustomerById(id: number, userId: number): Promise<Customer> {
     try {
-      const customer = await this.databaseService.client.customer.findFirst({
+      const customer = await this.databaseService.prisma.customer.findFirst({
         where: { id: Number(id), userId: userId },
         include: {
           esims: {
@@ -117,7 +117,7 @@ export class CustomerService {
 
       const customerData = response.data.customer;
 
-      const newCustomer = await this.databaseService.client.customer.create({
+      const newCustomer = await this.databaseService.prisma.customer.create({
         data: {
           mayaId: customerData.id,
           firstName: customerData.first_name,
@@ -151,7 +151,7 @@ export class CustomerService {
 
   async deleteCustomer(id: number): Promise<{ message: string }> {
     try {
-      const customer = await this.databaseService.client.customer.findUnique({
+      const customer = await this.databaseService.prisma.customer.findUnique({
         where: { id },
       });
 
@@ -173,7 +173,7 @@ export class CustomerService {
         throw new BadRequestException(`Failed to delete customer from Maya API: ${mayaResponse.data.message}`)
       }
 
-      await this.databaseService.client.customer.delete({
+      await this.databaseService.prisma.customer.delete({
         where: { id },
       });
 

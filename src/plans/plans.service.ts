@@ -94,44 +94,9 @@ export class PlansService {
       existingEsimIccid,
       esimDetails,
     );
-  
+
     const planTypeData = await this.fetchPlanType(productTemplate.planTypeId);
-  
-    // Transaction dışında eSIM yaratma ve işlem hazırlıkları
-    const esim = await this.handleEsimCreationOrUpdate(
-      createEsim,
-      existingEsimIccid,
-      userId,
-      esimDetails,
-    );
-  
-    let planResult;
-    if (start_time) {
-      planResult = this.schedulePlanActivation(
-        undefined,
-        esim,
-        productTemplate.planTypeId,
-        userId,
-        productTemplate.price,
-        esimDetails.customer_id,
-        start_time,
-        planTypeData,
-        autoRecharge,
-      );
-    } else {
-      planResult = await this.activatePlan(
-        undefined,
-        esim,
-        productTemplate.planTypeId,
-        userId,
-        productTemplate.price,
-        esimDetails.customer_id,
-        autoRecharge,
-      );
-    }
-  
-   
-    return await this.databaseService.client.$transaction(
+    return await this.databaseService.prisma.$transaction(
       async (prisma) => {
         const order = await prisma.order.create({
           data: {
@@ -142,50 +107,129 @@ export class PlansService {
             status: OrderStatus.PENDING,
           },
         });
-  
-        const updatedUser = await prisma.user.update({
-          where: { id: userId },
-          data: {
-            balance: {
-              update: {
-                balance: {
-                  decrement: productTemplate.price,
+
+        try {
+          const esim = await this.handleEsimCreationOrUpdate(
+            createEsim,
+            existingEsimIccid,
+            userId,
+            esimDetails,
+          );
+
+          let planResult;
+          if (start_time) {
+            planResult = this.schedulePlanActivation(
+              prisma,
+              esim,
+              productTemplate.planTypeId,
+              userId,
+              productTemplate.price,
+              esimDetails.customer_id,
+              start_time,
+              planTypeData,
+              autoRecharge,
+            );
+          } else {
+            planResult = await this.activatePlan(
+              prisma,
+              esim,
+              productTemplate.planTypeId,
+              userId,
+              productTemplate.price,
+              esimDetails.customer_id,
+              autoRecharge,
+            );
+          }
+
+          const updatedUser = await prisma.user.update({
+            where: { id: userId },
+            data: {
+              balance: {
+                update: {
+                  balance: {
+                    decrement: productTemplate.price,
+                  },
                 },
               },
             },
-          },
-          select: { balance: true },
-        });
-  
-        await prisma.order.update({
-          where: { id: order.id },
-          data: { status: OrderStatus.COMPLETED },
-        });
-  
-       
-        const activationCode = esim.activationCode;
-        const qrCodeDataURL = await this.qrcodeService.generateQRCode(activationCode);
-        await this.sendConfirmationEmail(userId, qrCodeDataURL);
-  
-        return {
-          order,
-          plan: {
-            ...planResult,
-            dataQuotaBytes: planResult.dataQuotaBytes.toString(),
-            dataBytesRemaining: planResult.dataBytesRemaining.toString(),
-          },
-          user: updatedUser,
-          message: 'Plan successfully purchased and eSIM created.',
-        };
+            select: { balance: true, name: true },
+          });
+
+          await prisma.order.update({
+            where: { id: order.id },
+            data: { status: OrderStatus.COMPLETED },
+          });
+
+          const activationCode = esim?.activationCode;
+          const smdpAddress = esim?.smdpAddress;
+          const apn = esim?.apn;
+          const planStartDate = planResult?.startTime;
+          const userName = updatedUser?.name || '';
+          const planName = productTemplate.templateName || '';
+
+          const qrCodeDataURL =
+            await this.qrcodeService.generateQRCode(activationCode);
+          await this.sendConfirmationEmail(
+            userId,
+            qrCodeDataURL,
+            smdpAddress,
+            apn,
+            planStartDate,
+            userName,
+            planName,
+            activationCode,
+          );
+
+          return {
+            order,
+            plan: {
+              ...planResult,
+              dataQuotaBytes: planResult.dataQuotaBytes.toString(),
+              dataBytesRemaining: planResult.dataBytesRemaining.toString(),
+            },
+            user: updatedUser,
+            message: 'Plan successfully purchased and eSIM created.',
+          };
+        } catch (error) {
+          await prisma.order.update({
+            where: { id: order.id },
+            data: { status: OrderStatus.FAILED },
+          });
+
+          this.logger.error(
+            `Plan purchase failed for Order ID: ${order.id}, User ID: ${userId}. Error: ${error.message}`,
+            error.stack,
+          );
+
+          if (
+            error instanceof BadRequestException ||
+            error instanceof NotFoundException
+          ) {
+            throw error;
+          }
+
+          throw new InternalServerErrorException(
+            'Plan satın alma işlemi sırasında bir hata oluştu.',
+          );
+        }
       },
       {
-        timeout: 10000, 
+        timeout: 30000,
       },
     );
   }
 
-  private async sendConfirmationEmail(userId: number, qrCodeDataURL: string) {
-    const user = await this.databaseService.client.user.findUnique({
+  private async sendConfirmationEmail(
+    userId: number,
+    qrCodeDataURL: string,
+    smdpAddress?: string,
+    apn?: string,
+    planStartDate?: string,
+    userName?: string,
+    planName?: string,
+    activationCode?: string,
+  ) {
+    const user = await this.databaseService.prisma.user.findUnique({
       where: { id: userId },
       select: { email: true },
     });
@@ -207,7 +251,15 @@ export class PlansService {
       message: 'Plan satın alma işleminiz tamamlandı. QR kodunu okutunuz.',
       subject: 'Plan Satın Alma Onayı ve QR Kodu',
       type: NotificationType.EMAIL,
-      context: { qrCode: s3QrCodeUrl },
+      context: {
+        qrCode: s3QrCodeUrl,
+        activationCode,
+        smdpAddress,
+        apn,
+        planStartDate,
+        userName,
+        planName,
+      },
       template: 'plan-purchase-confirmation',
     });
   }
@@ -215,7 +267,7 @@ export class PlansService {
   private async getProduct(productId: number): Promise<ProductTemplate> {
     try {
       const productTemplate =
-        await this.databaseService.client.productTemplate.findUnique({
+        await this.databaseService.prisma.productTemplate.findUnique({
           where: { id: productId },
           include: { planType: true },
         });
@@ -226,7 +278,7 @@ export class PlansService {
 
       const planTypeData = await this.fetchPlanType(productTemplate.planTypeId);
 
-      await this.databaseService.client.planType.upsert({
+      await this.databaseService.prisma.planType.upsert({
         where: { id: productTemplate.planTypeId },
         update: this.mapPlanTypeData(planTypeData),
         create: {
@@ -269,7 +321,7 @@ export class PlansService {
         await this.validateCustomer(esimDetails.customer_id);
       }
 
-      const user = await this.databaseService.client.user.findUnique({
+      const user = await this.databaseService.prisma.user.findUnique({
         where: { id: userId },
         include: { balance: true },
       });
@@ -401,7 +453,7 @@ export class PlansService {
       }
 
       const esimData: EsimResponse = esimResponse.data;
-      return this.databaseService.client.esim.create({
+      return this.databaseService.prisma.esim.create({
         data: {
           customer: { connect: { mayaId: esimData?.esim?.customer_id } },
           iccid: esimData?.esim?.iccid,
@@ -477,7 +529,7 @@ export class PlansService {
         );
       }
 
-      const customer = await this.databaseService.client.customer.findFirst({
+      const customer = await this.databaseService.prisma.customer.findFirst({
         where: { mayaId: esimData.customer_id },
       });
 
@@ -490,7 +542,7 @@ export class PlansService {
         );
       }
 
-      return this.databaseService.client.esim.upsert({
+      return this.databaseService.prisma.esim.upsert({
         where: { iccid: existingEsimIccid },
         update: {
           status: EsimState.RELEASED,
@@ -589,8 +641,6 @@ export class PlansService {
         },
       );
 
-      this.logger.log('Plan Activation Response:', planResponse.data);
-
       if (planResponse.status !== 201) {
         throw new BadRequestException(
           `Plan eklenemedi: ${planResponse.data.message}`,
@@ -599,15 +649,11 @@ export class PlansService {
 
       const planData: PlanResponse = planResponse.data;
 
-      if (!planData.plan) {
-        throw new InternalServerErrorException('Plan bilgisi yanıt içinde bulunamadı.');
-      }
-
       const dataQuotaBytes = BigInt(planData.plan.data_quota_bytes);
       const dataBytesRemaining = BigInt(planData.plan.data_bytes_remaining);
 
       const planTypeData =
-        await this.databaseService.client.planType.findUnique({
+        await this.databaseService.prisma.planType.findUnique({
           where: { id: planTypeId },
         });
 
@@ -690,7 +736,7 @@ export class PlansService {
   }
 
   async getAccountBalance(userId: number): Promise<number> {
-    const user = await this.databaseService.client.user.findUnique({
+    const user = await this.databaseService.prisma.user.findUnique({
       where: { id: userId },
       select: { balance: true },
     });
@@ -707,7 +753,7 @@ export class PlansService {
   }
 
   async findPlanByEsimId(esimId: number) {
-    const plan = await this.databaseService.client.plan.findUnique({
+    const plan = await this.databaseService.prisma.plan.findUnique({
       where: { esimId },
       include: {
         esim: true,
@@ -721,25 +767,25 @@ export class PlansService {
     esimId: number,
     planId: string,
   ): Promise<Plan | null> {
-    return this.databaseService.client.plan.findFirst({
+    return this.databaseService.prisma.plan.findFirst({
       where: { esimId, id: planId },
     });
   }
 
   async findPlansByPhoneNumber(phone: string): Promise<Plan[]> {
-    return this.databaseService.client.plan.findMany({
+    return this.databaseService.prisma.plan.findMany({
       where: { user: { phone } },
     });
   }
 
   async findPlansByEsimId(esimId: number): Promise<Plan[]> {
-    return this.databaseService.client.plan.findMany({
+    return this.databaseService.prisma.plan.findMany({
       where: { esimId },
     });
   }
 
   async findPlanByPlanId(planId: string): Promise<Plan | null> {
-    return this.databaseService.client.plan.findFirst({
+    return this.databaseService.prisma.plan.findFirst({
       where: { id: planId },
     });
   }
@@ -747,7 +793,7 @@ export class PlansService {
   async syncPlanData() {
     this.logger.log('Starting plan data sync process...');
 
-    const plans = await this.databaseService.client.plan.findMany({
+    const plans = await this.databaseService.prisma.plan.findMany({
       include: {
         esim: true,
       },
@@ -799,7 +845,7 @@ export class PlansService {
           continue;
         }
 
-        await this.databaseService.client.plan.update({
+        await this.databaseService.prisma.plan.update({
           where: { id: plan.id },
           data: {
             dataQuotaBytes: dataQuotaBytes,
@@ -839,7 +885,7 @@ export class PlansService {
   async syncEsimData() {
     this.logger.log('Starting eSIM data sync process...');
 
-    const esims = await this.databaseService.client.esim.findMany();
+    const esims = await this.databaseService.prisma.esim.findMany();
 
     for (const esim of esims) {
       try {
@@ -857,7 +903,7 @@ export class PlansService {
 
         const esimData: EsimResponse = response?.data;
 
-        await this.databaseService.client.esim.update({
+        await this.databaseService.prisma.esim.update({
           where: { id: esim.id },
           data: {
             status: esimData?.esim?.state,
@@ -914,7 +960,7 @@ export class PlansService {
 
   async renewPlan(userId: number, iccid: string, planId: string): Promise<any> {
     try {
-      const esim = await this.databaseService.client.esim.findFirst({
+      const esim = await this.databaseService.prisma.esim.findFirst({
         where: {
           iccid: iccid,
           userId: userId,
@@ -925,7 +971,7 @@ export class PlansService {
         throw new NotFoundException('eSIM not found');
       }
 
-      const plan = await this.databaseService.client.plan.findFirst({
+      const plan = await this.databaseService.prisma.plan.findFirst({
         where: {
           id: planId,
           userId: userId,
@@ -960,7 +1006,7 @@ export class PlansService {
       const renewedPlanData = response.data;
       console.log(renewedPlanData);
 
-      const updatedPlan = await this.databaseService.client.plan.update({
+      const updatedPlan = await this.databaseService.prisma.plan.update({
         where: { id: planId },
         data: {
           dataQuotaBytes: BigInt(renewedPlanData.plan?.data_quota_bytes),

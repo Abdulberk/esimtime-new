@@ -28,7 +28,7 @@ export class StatisticsService {
     durationInDays: number,
     currency: string,
   ): Promise<number> {
-    const result = await this.databaseService.client.order.aggregate({
+    const result = await this.databaseService.prisma.order.aggregate({
       _sum: {
         amount: true,
       },
@@ -39,16 +39,14 @@ export class StatisticsService {
         currency,
         status: OrderStatus.COMPLETED,
       },
-      cacheStrategy: {
-        ttl: 60,
-      },
+     
     });
 
     return result._sum.amount || 0;
   }
 
   private async calculateDataUsage(durationInDays: number): Promise<number> {
-    const result = await this.databaseService.client.order.findMany({
+    const result = await this.databaseService.prisma.order.findMany({
       where: {
         createdAt: {
           gte: new Date(Date.now() - durationInDays * 24 * 60 * 60 * 1000),
@@ -70,9 +68,7 @@ export class StatisticsService {
           },
         },
       },
-      cacheStrategy: {
-        ttl: 60,
-      },
+     
     });
 
     const totalDataQuotaBytes = result.reduce((total, order) => {
@@ -90,7 +86,7 @@ export class StatisticsService {
   private async calculateAverageUsageRateUSD(
     durationInDays: number,
   ): Promise<number> {
-    const result = await this.databaseService.client.order.findMany({
+    const result = await this.databaseService.prisma.order.findMany({
       where: {
         createdAt: {
           gte: new Date(Date.now() - durationInDays * 24 * 60 * 60 * 1000),
@@ -112,9 +108,7 @@ export class StatisticsService {
           },
         },
       },
-      cacheStrategy: {
-        ttl: 60,
-      },
+     
     });
 
     const { totalSalesUSD, totalDataQuotaBytes } = result.reduce(
@@ -137,23 +131,19 @@ export class StatisticsService {
   }
 
   async getTotalCustomers(): Promise<number> {
-    return this.databaseService.client.user.count({
-      cacheStrategy: {
-        ttl: 60,
-      },
+    return this.databaseService.prisma.user.count({
+    
     });
   }
 
   async getNewCustomersLast24h(): Promise<number> {
-    return this.databaseService.client.user.count({
+    return this.databaseService.prisma.user.count({
       where: {
         createdAt: {
           gte: new Date(Date.now() - 24 * 60 * 60 * 1000),
         },
       },
-      cacheStrategy: {
-        ttl: 60,
-      },
+    
     });
   }
 
@@ -182,7 +172,7 @@ export class StatisticsService {
   }
 
   async getActivePlansByRecentUsage(): Promise<any[]> {
-    const activePlans = await this.databaseService.client.plan.findMany({
+    const activePlans = await this.databaseService.prisma.plan.findMany({
       where: {
         status: PlanStatus.ACTIVE,
       },
@@ -195,9 +185,7 @@ export class StatisticsService {
           select: { id: true, email: true },
         },
       },
-      cacheStrategy: {
-        ttl: 60,
-      },
+      
     });
 
     return this.convertBigIntAndDateToString(activePlans);
