@@ -9,8 +9,6 @@ import { Role } from '@prisma/client';
 export class StatisticsController {
   constructor(private readonly statisticsService: StatisticsService) {}
 
-
-
   @UseGuards(JwtAuthGuard, RoleGuard)
   @Roles(Role.USER, Role.ADMIN)
   @Get('get-metrics')

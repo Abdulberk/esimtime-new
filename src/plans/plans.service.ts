@@ -29,6 +29,8 @@ import { NotificationService } from 'src/notification/notification.service';
 import { QRCodeService } from 'src/qrcode/qrcode.service';
 import { SafeString } from 'handlebars';
 import { S3Service } from 'src/s3/s3.service';
+import { InvoiceService } from 'src/invoice/invoice.service';
+import { CreateInvoiceDto } from 'src/invoice/dto/create-invoice.dto';
 
 interface CreateEsim {
   iccid: string;
@@ -47,6 +49,7 @@ export class PlansService {
     private readonly notificationService: NotificationService,
     private readonly qrcodeService: QRCodeService,
     private readonly s3Service: S3Service,
+    private readonly invoiceService: InvoiceService,
   ) {}
 
   private async uploadQRCodeToS3(
@@ -180,6 +183,43 @@ export class PlansService {
             activationCode,
           );
 
+          const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { name: true, email: true },
+          });
+
+          const customerInfo = {
+            name: user.name,
+            address: 'User Address',
+            taxId: 'Tax ID here',
+          };
+
+          const invoiceItems = [
+            {
+              description: productTemplate.templateName,
+              startDate: new Date().toISOString(),
+              quantity: 1,
+              rate: productTemplate.price,
+              total: productTemplate.price,
+            },
+          ];
+
+          const createInvoiceDto: CreateInvoiceDto = {
+            userId,
+            orderId: order.id,
+            invoiceDate: new Date().toISOString(),
+            dueDate: new Date(
+              new Date().setDate(new Date().getDate() + 7),
+            ).toISOString(), 
+            totalAmount: productTemplate.price,
+            currency: 'USD',
+            customerInfo,
+            items: invoiceItems,
+          };
+
+          const invoiceUrl =
+            await this.invoiceService.generateInvoice(createInvoiceDto);
+
           return {
             order,
             plan: {
@@ -188,6 +228,7 @@ export class PlansService {
               dataBytesRemaining: planResult.dataBytesRemaining.toString(),
             },
             user: updatedUser,
+            invoiceUrl,
             message: 'Plan successfully purchased and eSIM created.',
           };
         } catch (error) {
@@ -214,7 +255,7 @@ export class PlansService {
         }
       },
       {
-        timeout: 30000,
+        timeout: 60000,
       },
     );
   }

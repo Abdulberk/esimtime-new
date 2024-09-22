@@ -124,10 +124,8 @@ export class UserService {
       orderBy: { createdAt: 'desc' },
       take: 10,
       skip: 0,
-
     });
   }
-  
 
   async updateUserBalance(userId: number, amount: number) {
     console.log('userId: ', userId, 'amount: ', amount);

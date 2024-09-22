@@ -12,7 +12,7 @@ import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { PurchasePlanDTO } from './dto/purchase-plan.dto';
 import { RenewPlanDto } from './dto/renew-plan.dto';
 
-interface Request extends Express.Request {
+export interface Request extends Express.Request {
   user: any;
 }
 

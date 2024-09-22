@@ -174,7 +174,6 @@ export class ProductService {
     return null;
   }
 
-  
   async getProductById(id: number) {
     return this.databaseService.prisma.productTemplate.findUnique({
       where: { id },

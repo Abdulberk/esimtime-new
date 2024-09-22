@@ -6,7 +6,7 @@ import {
   GetObjectCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-
+import { Readable } from 'stream';
 @Injectable()
 export class S3Service {
   private readonly s3Client: S3Client;
@@ -25,6 +25,17 @@ export class S3Service {
 
     this.bucketName = this.configService.get<string>('AWS_S3_BUCKET_NAME');
   }
+
+  async uploadFile(key: string, fileBuffer: Buffer, contentType: string) {
+    const command = new PutObjectCommand({
+      Bucket: this.bucketName,
+      Key: key,
+      Body: fileBuffer,
+      ContentType: contentType,
+    });
+    await this.s3Client.send(command);
+  }
+  
 
   async getPresignedUploadUrl(
     key: string,
@@ -52,5 +63,3 @@ export class S3Service {
     return getSignedUrl(this.s3Client, command, { expiresIn });
   }
 }
-
-

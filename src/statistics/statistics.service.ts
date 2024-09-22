@@ -39,7 +39,6 @@ export class StatisticsService {
         currency,
         status: OrderStatus.COMPLETED,
       },
-     
     });
 
     return result._sum.amount || 0;
@@ -68,7 +67,6 @@ export class StatisticsService {
           },
         },
       },
-     
     });
 
     const totalDataQuotaBytes = result.reduce((total, order) => {
@@ -108,7 +106,6 @@ export class StatisticsService {
           },
         },
       },
-     
     });
 
     const { totalSalesUSD, totalDataQuotaBytes } = result.reduce(
@@ -131,9 +128,7 @@ export class StatisticsService {
   }
 
   async getTotalCustomers(): Promise<number> {
-    return this.databaseService.prisma.user.count({
-    
-    });
+    return this.databaseService.prisma.user.count({});
   }
 
   async getNewCustomersLast24h(): Promise<number> {
@@ -143,7 +138,6 @@ export class StatisticsService {
           gte: new Date(Date.now() - 24 * 60 * 60 * 1000),
         },
       },
-    
     });
   }
 
@@ -185,7 +179,6 @@ export class StatisticsService {
           select: { id: true, email: true },
         },
       },
-      
     });
 
     return this.convertBigIntAndDateToString(activePlans);

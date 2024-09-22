@@ -35,7 +35,7 @@ export class CustomerController {
   }
 
   @UseGuards(JwtAuthGuard, RoleGuard)
-  @Roles(Role.ADMIN) 
+  @Roles(Role.ADMIN)
   @Delete(':id')
   async deleteCustomer(@Param('id') id: number) {
     try {

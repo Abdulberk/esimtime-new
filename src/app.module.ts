@@ -22,6 +22,8 @@ import { OtpModule } from './otp/otp.module';
 import { QrcodeModule } from './qrcode/qrcode.module';
 import { StatisticsModule } from './statistics/statistics.module';
 import { S3Module } from './s3/s3.module';
+import { OrderModule } from './order/order.module';
+import { InvoiceModule } from './invoice/invoice.module';
 
 @Module({
   imports: [
@@ -46,6 +48,8 @@ import { S3Module } from './s3/s3.module';
     QrcodeModule,
     StatisticsModule,
     S3Module,
+    OrderModule,
+    InvoiceModule,
   ],
   controllers: [AppController],
   providers: [AppService],

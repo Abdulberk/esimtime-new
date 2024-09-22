@@ -170,7 +170,9 @@ export class CustomerService {
       );
 
       if (mayaResponse.status !== HttpStatus.NO_CONTENT) {
-        throw new BadRequestException(`Failed to delete customer from Maya API: ${mayaResponse.data.message}`)
+        throw new BadRequestException(
+          `Failed to delete customer from Maya API: ${mayaResponse.data.message}`,
+        );
       }
 
       await this.databaseService.prisma.customer.delete({
@@ -182,7 +184,7 @@ export class CustomerService {
           'Customer deleted successfully from both local database and Maya API.',
       };
     } catch (error) {
-      const status = error.response?.status || InternalServerErrorException
+      const status = error.response?.status || InternalServerErrorException;
       const developerMessage = error.response?.data?.message || error.message;
 
       throw new HttpException(

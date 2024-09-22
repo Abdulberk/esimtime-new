@@ -7,9 +7,10 @@ import { SchedulerService } from 'src/scheduler/scheduler.service';
 import { NotificationModule } from 'src/notification/notification.module';
 import { QrcodeModule } from 'src/qrcode/qrcode.module';
 import { S3Module } from 'src/s3/s3.module';
+import { InvoiceModule } from 'src/invoice/invoice.module';
 
 @Module({
-  imports: [NotificationModule, QrcodeModule, S3Module],
+  imports: [NotificationModule, QrcodeModule, S3Module, InvoiceModule],
   providers: [PlansService, DatabaseService, JwtService, SchedulerService],
   controllers: [PlansController],
   exports: [PlansService],
