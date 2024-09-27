@@ -1,38 +1,35 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import * as Handlebars from 'handlebars';
 import * as puppeteer from 'puppeteer';
 import { S3Service } from 'src/s3/s3.service';
 import { v4 as uuidv4 } from 'uuid';
 import { CreateInvoiceDto } from './dto/create-invoice.dto';
+import { DatabaseService } from 'src/database/database.service';
 
 @Injectable()
 export class InvoiceService {
-  constructor(private readonly s3Service: S3Service) {}
+  constructor(
+    private readonly s3Service: S3Service,
+    private readonly databaseService: DatabaseService,
+  ) {}
 
   async generateInvoice(createInvoiceDto: CreateInvoiceDto): Promise<string> {
     const invoiceId = uuidv4();
-  
-    
+
     const htmlContent = await this.generateInvoiceHtml({
       invoiceId,
       ...createInvoiceDto,
     });
-  
 
     const pdfBuffer = await this.generatePdfFromHtml(htmlContent);
-  
-    
+
     const buffer = Buffer.from(pdfBuffer);
-  
-   
+
     const s3Key = `invoices/invoice-${invoiceId}.pdf`;
     await this.s3Service.uploadFile(s3Key, buffer, 'application/pdf');
-  
-   
+
     return this.s3Service.getPresignedDownloadUrl(s3Key);
   }
-  
-
 
   private async generateInvoiceHtml(invoiceData: any): Promise<string> {
     const templateHtml = `
@@ -166,9 +163,12 @@ export class InvoiceService {
     return template(invoiceData);
   }
 
-  
   private async generatePdfFromHtml(htmlContent: string): Promise<Buffer> {
-    const browser = await puppeteer.launch({ headless: true });
+    const browser = await puppeteer.launch({
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    });
+
     const page = await browser.newPage();
 
     await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
@@ -181,5 +181,83 @@ export class InvoiceService {
     await browser.close();
 
     return Buffer.from(pdfBuffer);
+  }
+
+  async createInvoice(createInvoiceDto: CreateInvoiceDto, invoiceId: number) {
+    await this.databaseService.prisma.invoice.create({
+      data: {
+        id: invoiceId,
+        userId: createInvoiceDto.userId,
+        orderId: createInvoiceDto.orderId,
+        invoiceDate: createInvoiceDto.invoiceDate,
+        dueDate: createInvoiceDto.dueDate,
+        totalAmount: createInvoiceDto.totalAmount,
+        currency: createInvoiceDto.currency,
+        items: {
+          create: createInvoiceDto.items.map((item) => ({
+            description: item.description,
+            quantity: item.quantity,
+            rate: item.rate,
+            total: item.total,
+            startDate: item.startDate,
+          })),
+        },
+      },
+    });
+  }
+  async getUserInvoices(userId: number) {
+    const invoices = await this.databaseService.prisma.invoice.findMany({
+      where: { userId },
+      select: {
+        id: true,
+        invoiceDate: true,
+        dueDate: true,
+        totalAmount: true,
+        currency: true,
+        items: {
+          select: {
+            id: true,
+            description: true,
+            quantity: true,
+            rate: true,
+            total: true,
+          },
+        },
+      },
+    });
+
+    if (!invoices || invoices.length === 0) {
+      throw new NotFoundException('Kullanıcıya ait fatura bulunamadı.');
+    }
+
+    return invoices;
+  }
+
+  async getInvoice(invoiceId: number, userId: number) {
+    const invoice = await this.databaseService.prisma.invoice.findUnique({
+      where: { id: invoiceId, userId: userId },
+      select: {
+        id: true,
+        invoiceDate: true,
+        dueDate: true,
+        totalAmount: true,
+        currency: true,
+        items: {
+          select: {
+            id: true,
+            description: true,
+            quantity: true,
+            rate: true,
+            total: true,
+          },
+        },
+      },
+    });
+
+    if (!invoice) {
+      throw new NotFoundException('Fatura bulunamadı.');
+    }
+
+    return invoice;
   }
 }

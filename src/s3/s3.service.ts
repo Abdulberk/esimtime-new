@@ -35,7 +35,6 @@ export class S3Service {
     });
     await this.s3Client.send(command);
   }
-  
 
   async getPresignedUploadUrl(
     key: string,

@@ -111,6 +111,7 @@ export class PlansService {
           },
         });
 
+        console.log("Order created:", order.id);
         try {
           const esim = await this.handleEsimCreationOrUpdate(
             createEsim,
@@ -188,12 +189,7 @@ export class PlansService {
             select: { name: true, email: true },
           });
 
-          const customerInfo = {
-            name: user.name,
-            address: 'User Address',
-            taxId: 'Tax ID here',
-          };
-
+      
           const invoiceItems = [
             {
               description: productTemplate.templateName,
@@ -210,12 +206,17 @@ export class PlansService {
             invoiceDate: new Date().toISOString(),
             dueDate: new Date(
               new Date().setDate(new Date().getDate() + 7),
-            ).toISOString(), 
+            ).toISOString(),
             totalAmount: productTemplate.price,
             currency: 'USD',
-            customerInfo,
+            customerInfo: {
+              name: user.name,
+              address: 'User Address',
+              taxId: 'Tax ID',
+            },
             items: invoiceItems,
           };
+           this.invoiceService.createInvoice(createInvoiceDto, order.id);
 
           const invoiceUrl =
             await this.invoiceService.generateInvoice(createInvoiceDto);

@@ -29,7 +29,7 @@ model User {
   otpSecret String ?
   communicationSettings CommunicationSettings ?
   orders Order[]
-
+  invoices Invoice[]
 
 
   @@index([email])
@@ -40,7 +40,44 @@ model User {
 }
 
 
-model Customer {
+model Invoice {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id])
+  orderId   Int
+  order     Order    @relation(fields: [orderId], references: [id])
+   invoiceDate   DateTime
+  dueDate       DateTime
+   totalAmount   Float
+  currency      String
+  paymentMethod String?
+  paymentReference String?
+   createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  items         InvoiceItem[]
+
+
+  @@index([invoiceDate])
+  @@index([totalAmount])
+  @@index([userId])
+  @@index([orderId])
+  @@index([dueDate])
+
+  
+
+}
+
+model InvoiceItem {
+  id          Int       @id @default(autoincrement())
+  invoiceId   Int
+  invoice     Invoice   @relation(fields: [invoiceId], references: [id])
+  description String
+  startDate   DateTime
+  quantity    Int
+  rate        Float
+  total       Float
+}
+  model Customer {
   id        Int       @id @default(autoincrement())
   mayaId       String?   @unique
   firstName    String?
@@ -119,6 +156,7 @@ model Order {
   status         OrderStatus      @default(PENDING)
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
+  invoices       Invoice[]
 
   @@index([userId])
   @@index([productId])
