@@ -44,8 +44,6 @@ model Invoice {
   id        Int       @id @default(autoincrement())
   userId    Int
   user      User     @relation(fields: [userId], references: [id])
-  orderId   Int
-  order     Order    @relation(fields: [orderId], references: [id])
    invoiceDate   DateTime
   dueDate       DateTime
    totalAmount   Float
@@ -60,7 +58,6 @@ model Invoice {
   @@index([invoiceDate])
   @@index([totalAmount])
   @@index([userId])
-  @@index([orderId])
   @@index([dueDate])
 
   
@@ -156,7 +153,7 @@ model Order {
   status         OrderStatus      @default(PENDING)
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
-  invoices       Invoice[]
+
 
   @@index([userId])
   @@index([productId])

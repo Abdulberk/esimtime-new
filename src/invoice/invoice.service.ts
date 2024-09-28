@@ -184,11 +184,11 @@ export class InvoiceService {
   }
 
   async createInvoice(createInvoiceDto: CreateInvoiceDto, invoiceId: number) {
+    console.log(createInvoiceDto);
     await this.databaseService.prisma.invoice.create({
       data: {
         id: invoiceId,
         userId: createInvoiceDto.userId,
-        orderId: createInvoiceDto.orderId,
         invoiceDate: createInvoiceDto.invoiceDate,
         dueDate: createInvoiceDto.dueDate,
         totalAmount: createInvoiceDto.totalAmount,

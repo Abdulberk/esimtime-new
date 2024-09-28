@@ -202,7 +202,6 @@ export class PlansService {
 
           const createInvoiceDto: CreateInvoiceDto = {
             userId,
-            orderId: order.id,
             invoiceDate: new Date().toISOString(),
             dueDate: new Date(
               new Date().setDate(new Date().getDate() + 7),
