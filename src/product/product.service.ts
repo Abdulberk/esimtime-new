@@ -12,12 +12,14 @@ import axios from 'axios';
 import { Prisma, TemplateGroup } from '@prisma/client';
 import { TemplateType } from './interfaces/filter-products.interface';
 import { FilterProductDTO } from './dto/filter-products.dto';
+import { RedisService } from '@app/common/redis/redis.service';
 
 @Injectable()
 export class ProductService {
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly configService: ConfigService,
+    private readonly redisService: RedisService,
   ) {}
 
   async createProductTemplate(createProductDTO: CreateProductTemplateDTO) {
@@ -32,7 +34,7 @@ export class ProductService {
       price,
       inShowcase,
     } = createProductDTO;
-
+    console.log(createProductDTO);
     try {
       console.log('Creating Plan Type');
       const planTypeResponse = await axios.post(
@@ -175,8 +177,50 @@ export class ProductService {
   }
 
   async getProductById(id: number) {
-    return this.databaseService.prisma.productTemplate.findUnique({
-      where: { id },
-    });
+    const product =
+      await this.databaseService.prisma.productTemplate.findUnique({
+        where: { id },
+        include: { planType: true },
+      });
+
+    if (!product) {
+      throw new NotFoundException('Plan not found');
+    }
+
+    await this.redisService.incrementPlanQueryCount(product.id.toString());
+
+    return product;
+  }
+
+  async getMostPopularProducts(limit: number = 6) {
+    try {
+      const topQueriedProductIds =
+        await this.redisService.getTopQueriedPlans(limit);
+
+      if (!topQueriedProductIds || topQueriedProductIds.length === 0) {
+        throw new Error('No product IDs found in Redis');
+      }
+
+
+      const productIds = topQueriedProductIds.map((id) => Number(id));
+
+      const topProducts =
+        await this.databaseService.prisma.productTemplate.findMany({
+          where: { id: { in: productIds } },
+        });
+
+      if (topProducts.length === 0) {
+        throw new Error(
+          'No products found in the database for the provided IDs',
+        );
+      }
+
+      return topProducts;
+    } catch (error) {
+      console.error('Error fetching popular products:', error.message);
+      throw new InternalServerErrorException(
+        'Failed to fetch popular products',
+      );
+    }
   }
 }
