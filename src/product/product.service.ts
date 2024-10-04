@@ -13,6 +13,7 @@ import { Prisma, TemplateGroup } from '@prisma/client';
 import { TemplateType } from './interfaces/filter-products.interface';
 import { FilterProductDTO } from './dto/filter-products.dto';
 import { RedisService } from '@app/common/redis/redis.service';
+import { S3Service } from 'src/s3/s3.service';
 
 @Injectable()
 export class ProductService {
@@ -20,6 +21,7 @@ export class ProductService {
     private readonly databaseService: DatabaseService,
     private readonly configService: ConfigService,
     private readonly redisService: RedisService,
+    private readonly s3Service: S3Service,
   ) {}
 
   async createProductTemplate(createProductDTO: CreateProductTemplateDTO) {
@@ -83,6 +85,9 @@ export class ProductService {
         );
       }
 
+      const randomImageUrl =
+        await this.s3Service.getRandomImageFromFolder('product/covers/');
+
       const productTemplate =
         await this.databaseService.prisma.productTemplate.create({
           data: {
@@ -97,6 +102,7 @@ export class ProductService {
             price,
             inShowCase: inShowcase,
             planTypeId: newPlanType.id,
+            primaryImageUrl: randomImageUrl,
           },
         });
 
@@ -200,7 +206,6 @@ export class ProductService {
       if (!topQueriedProductIds || topQueriedProductIds.length === 0) {
         throw new Error('No product IDs found in Redis');
       }
-
 
       const productIds = topQueriedProductIds.map((id) => Number(id));
 

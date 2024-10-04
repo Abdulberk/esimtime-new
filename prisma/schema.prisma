@@ -288,6 +288,9 @@ model ProductTemplate {
   trafficPolicyName  String
   maxDataAllowance  Int
   validityDays  Int
+  slug  String ?
+  description  String ?
+  primaryImageUrl  String ?
   price Float
   planTypeId    String ?
   inShowCase    Boolean   @default(true)
