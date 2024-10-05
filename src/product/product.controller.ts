@@ -5,6 +5,7 @@ import {
   UseGuards,
   Get,
   Query,
+  Param,
   ValidationPipe,
 } from '@nestjs/common';
 import { ProductService } from './product.service';
@@ -28,6 +29,12 @@ export class ProductController {
     }
   }
 
+  @Get('popular')
+  async getMostPopularProducts(@Query('limit') limit?: number) {
+    const products = await this.productService.getMostPopularProducts(limit);
+    return products;
+  }
+
   @Get('all')
   @UseGuards(JwtAuthGuard)
   async getAllProductTemplates() {
@@ -42,5 +49,11 @@ export class ProductController {
   @Get('filter')
   async filterProducts(@Query() query: FilterProductDTO) {
     return this.productService.filterProducts(query);
+  }
+
+  @Get(':id')
+  async getProductById(@Param('id') id: number) {
+    const product = await this.productService.getProductById(id);
+    return product;
   }
 }

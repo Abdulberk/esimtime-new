@@ -62,6 +62,19 @@ export class RedisService {
     await this.redisRepository.delete(prefix, key);
   }
 
+
+  async incrementPlanQueryCount(planId: string): Promise<void> {
+    const redisKey = 'plan-query-counts';
+    
+    await this.redisRepository.zincrby(redisKey, 1, planId);
+  }
+
+  async getTopQueriedPlans(limit: number = 6): Promise<string[]> {
+    const redisKey = 'plan-query-counts'; 
+
+    return await this.redisRepository.zrevrange(redisKey, 0, limit - 1);
+  }
+
   async setSession(
     telegramUserId: number,
     sessionData: any,

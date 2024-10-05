@@ -86,6 +86,14 @@ export class RedisRepository implements OnModuleDestroy {
     });
   }
 
+  async zincrby(key: string, increment: number, member: string): Promise<void> {
+    await this.redisClient.zincrby(key, increment, member);
+  }
+  
+  async zrevrange(key: string, start: number, stop: number): Promise<string[]> {
+    return await this.redisClient.zrevrange(key, start, stop);
+  }
+
   async unsubscribe(channel: string): Promise<void> {
     await this.redisClient.unsubscribe(channel);
   }
