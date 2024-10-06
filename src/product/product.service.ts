@@ -253,11 +253,11 @@ export class ProductService {
 
           const planTypeData = planTypeResponse.data.plan_type;
 
-          // Generate a random image URL
+         
           const randomImageUrl =
             await this.s3Service.getRandomImageFromFolder('product/covers/');
 
-          // Upsert ProductTemplate with fetched and generated data
+          
           await this.databaseService.prisma.productTemplate.upsert({
             where: { mayaProductId: product.id },
             update: {
