@@ -165,12 +165,11 @@ export class InvoiceService {
 
   private async generatePdfFromHtml(htmlContent: string): Promise<Buffer> {
     const browser = await puppeteer.launch({
-      headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox'],
-    });
-
+  headless: true,
+  args: ['--no-sandbox', '--disable-setuid-sandbox'],
+});
+    
     const page = await browser.newPage();
-
     await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
 
     const pdfBuffer = await page.pdf({
