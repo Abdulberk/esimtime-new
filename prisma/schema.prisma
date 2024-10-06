@@ -291,6 +291,7 @@ model ProductTemplate {
   slug  String ?
   description  String ?
   primaryImageUrl  String ?
+  mayaProductId  String ?
   price Float
   planTypeId    String ?
   inShowCase    Boolean   @default(true)
@@ -309,6 +310,8 @@ model ProductTemplate {
   @@index([validityDays])
   @@index([price])
   @@index([planTypeId])
+  @@index([inShowCase])
+
 
 }
 

@@ -14,6 +14,8 @@ import { TemplateType } from './interfaces/filter-products.interface';
 import { FilterProductDTO } from './dto/filter-products.dto';
 import { RedisService } from '@app/common/redis/redis.service';
 import { S3Service } from 'src/s3/s3.service';
+import { LoggerService } from '@app/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 
 @Injectable()
 export class ProductService {
@@ -22,6 +24,7 @@ export class ProductService {
     private readonly configService: ConfigService,
     private readonly redisService: RedisService,
     private readonly s3Service: S3Service,
+    private readonly logger: LoggerService,
   ) {}
 
   async createProductTemplate(createProductDTO: CreateProductTemplateDTO) {
@@ -196,6 +199,112 @@ export class ProductService {
     await this.redisService.incrementPlanQueryCount(product.id.toString());
 
     return product;
+  }
+
+  @Cron(CronExpression.EVERY_WEEK)
+  async syncProductData() {
+    this.logger.log('Starting product data sync process with Maya API...');
+
+    try {
+      const response = await axios.get(
+        'https://api.maya.net/partners/v1/products',
+        {
+          headers: {
+            Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+
+      const products = response.data.products;
+
+      for (const product of products) {
+        try {
+          this.logger.log(
+            `Syncing product ID: ${product.id}, Name: ${product.name}`,
+          );
+
+          
+          const planTypeResponse = await axios.post(
+            'https://api.maya.net/connectivity/v1/plan-type',
+            {
+              name: product.name,
+              data_quota_mb: product.data_gb * 1024, 
+              validity_days: product.duration_days,
+              countries_enabled: product.countries_supported,
+              policy_id: 14, //fix me
+            },
+            {
+              headers: {
+                Authorization:
+                  this.configService.get<string>('MAYA_AUTH_TOKEN'),
+                'Content-Type': 'application/json',
+              },
+            },
+          );
+
+          if (planTypeResponse.status !== 201) {
+            this.logger.error(
+              `Plan Type creation failed for product ID: ${product.id}.`,
+              planTypeResponse.data,
+            );
+            continue;
+          }
+
+          const planTypeData = planTypeResponse.data.plan_type;
+
+          // Generate a random image URL
+          const randomImageUrl =
+            await this.s3Service.getRandomImageFromFolder('product/covers/');
+
+          // Upsert ProductTemplate with fetched and generated data
+          await this.databaseService.prisma.productTemplate.upsert({
+            where: { mayaProductId: product.id },
+            update: {
+              templateName: product.name,
+              maxDataAllowance: product.data_gb * 1024,
+              validityDays: product.duration_days,
+              price: this.calculatePriceWithMargin(product.price_usd),
+              trafficPolicyId: planTypeData.policy_id,
+              trafficPolicyName: planTypeData.policy_name,
+              primaryImageUrl: randomImageUrl,
+            },
+            create: {
+              mayaProductId: product.id,
+              templateName: product.name,
+              region: product.country_iso3,
+              validCountry: product.countries_supported,
+              maxDataAllowance: product.data_gb * 1024,
+              validityDays: product.duration_days,
+              price: this.calculatePriceWithMargin(product.price_usd),
+              trafficPolicyId: planTypeData.policy_id,
+              trafficPolicyName: planTypeData.policy_name,
+              planTypeId: planTypeData.uid,
+              primaryImageUrl: randomImageUrl,
+            },
+          });
+
+          this.logger.log(`Successfully synced product ID: ${product.id}`);
+        } catch (error) {
+          this.logger.error(
+            `Failed to sync product ID: ${product.id}. Error: ${error.message}`,
+            error.stack,
+          );
+        }
+      }
+
+      this.logger.log('Completed product data sync process.');
+    } catch (error) {
+      this.logger.error(
+        `Error syncing product data: ${error.message}`,
+        error.stack,
+      );
+    }
+  }
+
+  calculatePriceWithMargin(mayaPrice: number): number {
+    const marginPercentage = 1.2;
+    return Math.round(mayaPrice * marginPercentage * 100) / 100;
   }
 
   async getMostPopularProducts(limit: number = 6) {
