@@ -6,14 +6,18 @@ import {
   Get,
   Query,
   Param,
-  ValidationPipe,
+  Patch,
 } from '@nestjs/common';
 import { ProductService } from './product.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { CreateProductTemplateDTO } from './dto/create-product.dto';
 import { Prisma, TemplateGroup } from '@prisma/client';
 import { FilterProductDTO } from './dto/filter-products.dto';
-import { UsePipes } from '@nestjs/common';
+import { Role } from '@prisma/client';
+import { RoleGuard } from 'src/auth/guards/role.guard';
+import { Roles } from 'src/auth/decorators/role.decorator';
+import { ToggleShowcaseDTO } from './dto/toggle-showcase.dto';
+
 @Controller('product')
 export class ProductController {
   constructor(private readonly productService: ProductService) {}
@@ -35,6 +39,20 @@ export class ProductController {
     return products;
   }
 
+  @Patch('toggle-showcase')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async toggleInShowcase(
+    @Body() toggleShowcaseDTO: ToggleShowcaseDTO,
+    @Query('status') status: boolean,
+  ): Promise<{ message: string }> {
+    const resultMessage = await this.productService.toggleInShowcase(
+      toggleShowcaseDTO.productIds,
+      status,
+    );
+    return { message: resultMessage };
+  }
+
   @Get('all')
   @UseGuards(JwtAuthGuard)
   async getAllProductTemplates() {
@@ -44,6 +62,16 @@ export class ProductController {
     } catch (error) {
       return { message: error.message };
     }
+  }
+
+  @Post('save')
+  async saveProducts(@Body() body: { products: any[] }) {
+    return this.productService.saveProducts(body.products);
+  }
+
+  @Post('save/plan-types')
+  async savePlanTypes(@Body() body: { planTypes: any[] }) {
+    return this.productService.savePlanTypes(body.planTypes);
   }
 
   @Get('filter')

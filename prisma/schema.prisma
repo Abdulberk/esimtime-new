@@ -8,6 +8,8 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
   
+  
+  
 }
 
 model User {
@@ -275,30 +277,26 @@ enum TicketStatus {
 }
 
 model ProductTemplate {
-
-
-  id        Int       @id @default(autoincrement())
-  templateName  String
-  templateGroup TemplateGroup
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  region    String
-  validCountry   String[]
-  trafficPolicyId  Int
-  trafficPolicyName  String
-  maxDataAllowance  Int
-  validityDays  Int
-  slug  String ?
-  description  String ?
-  primaryImageUrl  String ?
-  mayaProductId  String ?
-  price Float
-  planTypeId    String ?
-  inShowCase    Boolean   @default(true)
-  planType          PlanType  ?       @relation(fields: [planTypeId], references: [id])
-  orders            Order[]
-
-
+  id              Int       @id @default(autoincrement())
+  templateName    String
+  templateGroup   TemplateGroup
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  region          String
+  validCountry    String[]
+  trafficPolicyId Int
+  trafficPolicyName String
+  maxDataAllowance Int
+  validityDays    Int
+  slug            String   @unique
+  description     String?
+  primaryImageUrl String?
+  mayaProductId   String?
+  price           Float
+  planTypeId      String?   @unique 
+  inShowCase      Boolean   @default(true)
+  planType        PlanType? @relation(fields: [planTypeId], references: [id])
+  orders          Order[]
 
   @@index([templateName])
   @@index([templateGroup])
@@ -311,9 +309,8 @@ model ProductTemplate {
   @@index([price])
   @@index([planTypeId])
   @@index([inShowCase])
-
-
 }
+
 
 enum TemplateGroup {
   LOCAL
@@ -325,10 +322,12 @@ enum TemplateGroup {
 model PlanType {
   id            String     @id @default(cuid())
   name          String
+   uid         String ?    @unique
   dataQuotaMb   Int
   validityDays  Int
   countries     String[]
   policyId      Int
+  policyName    String ?
   plans         Plan[]
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
@@ -343,6 +342,22 @@ model PlanType {
   @@index([policyId])
 
 }
+
+model MayaProduct {
+  id               String   @id @default(uuid())
+  region           String?  
+  country_iso2     String?  
+  country_iso3     String?  
+  country_name     String? 
+  data_gb          Int
+  unlimited_data   Boolean
+  duration_days    Int
+  price            String
+  plan_type        String  
+  countries_enabled String[] 
+
+}
+
 
 
 model AccountBalance {

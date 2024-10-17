@@ -88,7 +88,9 @@ export class PlansService {
     start_time?: string,
     autoRecharge: boolean = false,
   ) {
-    const productTemplate = await this.getProduct(productId);
+    const productTemplateWithPlanType = await this.getProductWithPlanType(productId);
+    const productTemplate = productTemplateWithPlanType
+    const planTypeData = productTemplateWithPlanType.planType
 
     await this.validateInput(
       userId,
@@ -98,7 +100,6 @@ export class PlansService {
       esimDetails,
     );
 
-    const planTypeData = await this.fetchPlanType(productTemplate.planTypeId);
     return await this.databaseService.prisma.$transaction(
       async (prisma) => {
         const order = await prisma.order.create({
@@ -132,11 +133,13 @@ export class PlansService {
               start_time,
               planTypeData,
               autoRecharge,
+
             );
           } else {
             planResult = await this.activatePlan(
               prisma,
               esim,
+              planTypeData.uid,
               productTemplate.planTypeId,
               userId,
               productTemplate.price,
@@ -305,30 +308,31 @@ export class PlansService {
     });
   }
 
-  private async getProduct(productId: number): Promise<ProductTemplate> {
+  private async getProductWithPlanType(productId: number): Promise<any> {
     try {
-      const productTemplate =
+      const productTemplateWithPlanType =
         await this.databaseService.prisma.productTemplate.findUnique({
           where: { id: productId },
           include: { planType: true },
         });
 
-      if (!productTemplate) {
+      if (!productTemplateWithPlanType) {
         throw new NotFoundException('Product not found');
       }
 
-      const planTypeData = await this.fetchPlanType(productTemplate.planTypeId);
+      const mayaPlanType = productTemplateWithPlanType.planType.uid
+      const planTypeData = await this.fetchPlanType(mayaPlanType);
 
       await this.databaseService.prisma.planType.upsert({
-        where: { id: productTemplate.planTypeId },
+        where: { id: productTemplateWithPlanType.planTypeId },
         update: this.mapPlanTypeData(planTypeData),
         create: {
-          id: productTemplate.planTypeId,
+          id: productTemplateWithPlanType.planTypeId,
           ...this.mapPlanTypeData(planTypeData),
         },
       });
 
-      return productTemplate;
+      return productTemplateWithPlanType;
     } catch (error) {
       if (error instanceof NotFoundException) {
         throw error;
@@ -406,6 +410,7 @@ export class PlansService {
 
   private async fetchPlanType(planTypeId: string): Promise<any> {
     try {
+      console.log('planTypeIddd: ', planTypeId)
       const response = await axios.get(
         `https://api.maya.net/connectivity/v1/plan-type/${planTypeId}`,
         {
@@ -445,6 +450,8 @@ export class PlansService {
       validityDays: planTypeData.validity_days,
       countries: planTypeData.countries_enabled,
       policyId: planTypeData.policy_id,
+      policyName: planTypeData.policy_name,
+
     };
   }
 
@@ -628,6 +635,7 @@ export class PlansService {
           prisma,
           esim,
           planTypeId,
+          planTypeData.uid,
           userId,
           amount,
           customer_id,
@@ -665,12 +673,15 @@ export class PlansService {
     prisma: any,
     esim: CreateEsim,
     planTypeId: string,
+    dbPlanTypeId: string,
     userId: number,
     amount: number,
     customer_id: string | undefined,
     autoRecharge: boolean = false,
   ) {
     try {
+      console.log(esim)
+      console.log(planTypeId)
       const planResponse = await axios.post(
         `https://api.maya.net/connectivity/v1/esim/${esim.iccid}/plan/${planTypeId}`,
         {},
@@ -711,7 +722,7 @@ export class PlansService {
           mayaId: planData.plan.id,
           user: { connect: { id: userId } },
           esim: { connect: { id: esim.id } },
-          planType: { connect: { id: planTypeId } },
+          planType: { connect: { id: dbPlanTypeId } },
           status: PlanStatus.ACTIVE,
           customer: { connect: { mayaId: customer_id } },
           startTime: new Date(planData.plan.start_time),
@@ -743,12 +754,12 @@ export class PlansService {
 
       if (error.response && error.response.status === 400) {
         throw new BadRequestException(
-          'Invalid data provided for plan activation.',
+          error.response.data.message || 'Invalid data provided for plan activation.',
         );
       }
 
       throw new InternalServerErrorException(
-        'An error occurred while activating the plan.',
+        error.message || 'An error occurred while activating the plan.',
       );
     }
   }

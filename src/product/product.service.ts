@@ -4,6 +4,7 @@ import {
   HttpStatus,
   InternalServerErrorException,
   NotFoundException,
+  BadRequestException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from 'src/database/database.service';
@@ -16,9 +17,11 @@ import { RedisService } from '@app/common/redis/redis.service';
 import { S3Service } from 'src/s3/s3.service';
 import { LoggerService } from '@app/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { getRandomInt, adjustPrice } from './utils/helper-functions';
 
 @Injectable()
 export class ProductService {
+  private readonly profitMargin = 0.2;
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly configService: ConfigService,
@@ -26,6 +29,38 @@ export class ProductService {
     private readonly s3Service: S3Service,
     private readonly logger: LoggerService,
   ) {}
+
+  async toggleInShowcase(
+    productIds: number[],
+    status: boolean,
+  ): Promise<string> {
+    if (!productIds || productIds.length === 0) {
+      throw new BadRequestException('Product IDs must be provided.');
+    }
+
+    try {
+      const updateResult =
+        await this.databaseService.prisma.productTemplate.updateMany({
+          where: {
+            id: {
+              in: productIds,
+            },
+          },
+          data: {
+            inShowCase: status,
+          },
+        });
+
+      this.logger.log(`Updated inShowCase for ${updateResult.count} products.`);
+
+      return `${updateResult.count} products have been updated successfully.`;
+    } catch (error) {
+      this.logger.error('Failed to update inShowCase values.', error);
+      throw new InternalServerErrorException(
+        'Failed to update inShowCase values.',
+      );
+    }
+  }
 
   async createProductTemplate(createProductDTO: CreateProductTemplateDTO) {
     const {
@@ -97,6 +132,7 @@ export class ProductService {
             templateName,
             templateGroup,
             region,
+            slug: await this.generateUniqueSlug(templateName),
             validCountry: validCountries,
             trafficPolicyId,
             trafficPolicyName: planTypeData.policy_name,
@@ -123,6 +159,48 @@ export class ProductService {
         `Product creation failed: ${developerMessage}`,
         status,
       );
+    }
+  }
+
+  async saveProducts(products: any[]) {
+    try {
+      const regionalProducts = products
+        .filter((product) => product.plan_type === 'REGIONAL')
+        .map((product) => ({
+          id: product.id,
+          region: product.region || null,
+          data_gb: product.data_gb,
+          unlimited_data: product.unlimited_data,
+          duration_days: product.duration_days,
+          price: product.price,
+          plan_type: product.plan_type,
+          countries_enabled: product.countries_enabled || [],
+        }));
+
+      const localProducts = products
+        .filter((product) => product.plan_type !== 'REGIONAL')
+        .map((product) => ({
+          id: product.id,
+          country_iso2: product.country_iso2 || null,
+          country_iso3: product.country_iso3 || null,
+          country_name: product.country_name || null,
+          data_gb: product.data_gb,
+          unlimited_data: product.unlimited_data,
+          duration_days: product.duration_days,
+          price: product.price,
+          plan_type: product.plan_type,
+          countries_enabled: [],
+        }));
+
+      await this.databaseService.prisma.mayaProduct.createMany({
+        data: [...regionalProducts, ...localProducts],
+        skipDuplicates: true,
+      });
+
+      return 'Products saved successfully!';
+    } catch (error) {
+      console.error('Error saving products:', error);
+      throw new Error('Failed to save products');
     }
   }
 
@@ -154,8 +232,10 @@ export class ProductService {
       const products =
         await this.databaseService.prisma.productTemplate.findMany({
           where: whereClause,
+
         });
 
+        
       if (!products || products.length === 0) {
         throw new NotFoundException('No products found for the query');
       }
@@ -201,110 +281,168 @@ export class ProductService {
     return product;
   }
 
-  @Cron(CronExpression.EVERY_WEEK)
-  async syncProductData() {
-    this.logger.log('Starting product data sync process with Maya API...');
+  async savePlanTypes(planTypesData: any[]) {
+    const formattedPlanTypes = planTypesData.map((planType) => ({
+      id: planType.id || undefined,
+      uid: planType.uid || planType.id,
+      name: planType.name,
+      dataQuotaMb: planType.data_quota_mb,
+      validityDays: planType.validity_days,
+      countries: planType.countries_enabled,
+      policyId: planType.policy_id,
+      policyName: planType.policy_name,
+      createdAt: planType.createdAt || new Date(),
+      updatedAt: planType.updatedAt || new Date(),
+    }));
+
+    await this.databaseService.prisma.planType.createMany({
+      data: formattedPlanTypes,
+      skipDuplicates: true,
+    });
+
+    return 'Plan types saved successfully';
+  }
+
+  //@Cron(CronExpression.EVERY_MINUTE)
+  async syncProductTemplates() {
+    this.logger.log('Starting product template sync from the database...');
 
     try {
-      const response = await axios.get(
-        'https://api.maya.net/partners/v1/products',
-        {
-          headers: {
-            Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
-            'Content-Type': 'application/json',
-          },
-        },
-      );
+      const planTypes = await this.databaseService.prisma.planType.findMany();
 
-      const products = response.data.products;
+      if (!planTypes || planTypes.length === 0) {
+        throw new Error('No plan types found in the database');
+      }
 
-      for (const product of products) {
+      const mayaProducts =
+        await this.databaseService.prisma.mayaProduct.findMany();
+
+      if (!mayaProducts || mayaProducts.length === 0) {
+        throw new Error('No products found in the Maya product database');
+      }
+
+      for (const planType of planTypes) {
         try {
           this.logger.log(
-            `Syncing product ID: ${product.id}, Name: ${product.name}`,
+            `Syncing plan type ID: ${planType.uid}, Name: ${planType.name}`,
           );
 
-          
-          const planTypeResponse = await axios.post(
-            'https://api.maya.net/connectivity/v1/plan-type',
-            {
-              name: product.name,
-              data_quota_mb: product.data_gb * 1024, 
-              validity_days: product.duration_days,
-              countries_enabled: product.countries_supported,
-              policy_id: 14, //fix me
-            },
-            {
-              headers: {
-                Authorization:
-                  this.configService.get<string>('MAYA_AUTH_TOKEN'),
-                'Content-Type': 'application/json',
-              },
-            },
+          const existingProduct = mayaProducts.find(
+            (product) =>
+              product.country_iso3 === planType.countries[0] &&
+              product.data_gb === planType.dataQuotaMb / 1000 &&
+              product.duration_days === planType.validityDays - 1,
           );
 
-          if (planTypeResponse.status !== 201) {
-            this.logger.error(
-              `Plan Type creation failed for product ID: ${product.id}.`,
-              planTypeResponse.data,
+          if (!existingProduct) {
+            this.logger.warn(
+              `No matching product found for plan type ID: ${planType.uid}`,
             );
             continue;
           }
 
-          const planTypeData = planTypeResponse.data.plan_type;
+          const planTypeRecord =
+            await this.databaseService.prisma.planType.findUnique({
+              where: { uid: planType.uid },
+            });
 
-         
-          const randomImageUrl =
-            await this.s3Service.getRandomImageFromFolder('product/covers/');
+          if (!planTypeRecord) {
+            this.logger.warn(
+              `No matching planType record found for plan type UID: ${planType.uid}`,
+            );
+            continue;
+          }
 
-          
+          const originalPrice = Number(existingProduct.price);
+          const calculatedPrice = adjustPrice(originalPrice);
+
           await this.databaseService.prisma.productTemplate.upsert({
-            where: { mayaProductId: product.id },
+            where: {
+              planTypeId: planTypeRecord.id,
+            },
             update: {
-              templateName: product.name,
-              maxDataAllowance: product.data_gb * 1024,
-              validityDays: product.duration_days,
-              price: this.calculatePriceWithMargin(product.price_usd),
-              trafficPolicyId: planTypeData.policy_id,
-              trafficPolicyName: planTypeData.policy_name,
-              primaryImageUrl: randomImageUrl,
+              templateName: planType.name,
+              region: existingProduct.country_iso2,
+              validCountry: planType.countries,
+              trafficPolicyId: planType.policyId,
+              trafficPolicyName: planType.policyName,
+              maxDataAllowance: planType.dataQuotaMb,
+              validityDays: planType.validityDays,
+              price: calculatedPrice,
+              slug: await this.generateUniqueSlug(planType.name),
+              templateGroup:
+                existingProduct.plan_type === 'REGIONAL'
+                  ? TemplateGroup.REGIONAL
+                  : TemplateGroup.LOCAL,
             },
             create: {
-              mayaProductId: product.id,
-              templateName: product.name,
-              region: product.country_iso3,
-              validCountry: product.countries_supported,
-              maxDataAllowance: product.data_gb * 1024,
-              validityDays: product.duration_days,
-              price: this.calculatePriceWithMargin(product.price_usd),
-              trafficPolicyId: planTypeData.policy_id,
-              trafficPolicyName: planTypeData.policy_name,
-              planTypeId: planTypeData.uid,
-              primaryImageUrl: randomImageUrl,
+              templateName: planType.name,
+              region: existingProduct.country_iso2,
+              validCountry: planType.countries,
+              trafficPolicyId: planType.policyId,
+              trafficPolicyName: planType.policyName,
+              maxDataAllowance: planType.dataQuotaMb,
+              validityDays: planType.validityDays,
+              slug: await this.generateUniqueSlug(planType.name),
+              price: calculatedPrice,
+              planTypeId: planTypeRecord.id,
+              primaryImageUrl:
+                await this.s3Service.getRandomImageFromFolder(
+                  'product/covers/',
+                ),
+              inShowCase: true,
+              templateGroup:
+                existingProduct.plan_type === 'REGIONAL'
+                  ? TemplateGroup.REGIONAL
+                  : TemplateGroup.LOCAL,
             },
           });
 
-          this.logger.log(`Successfully synced product ID: ${product.id}`);
+          this.logger.log(`Successfully synced plan type ID: ${planType.uid}`);
         } catch (error) {
           this.logger.error(
-            `Failed to sync product ID: ${product.id}. Error: ${error.message}`,
+            `Failed to sync plan type ID: ${planType.uid}. Error: ${error.message}`,
             error.stack,
           );
         }
       }
 
-      this.logger.log('Completed product data sync process.');
+      this.logger.log('Completed product template sync process.');
     } catch (error) {
       this.logger.error(
-        `Error syncing product data: ${error.message}`,
+        `Error syncing product templates: ${error.message}`,
         error.stack,
       );
     }
   }
 
-  calculatePriceWithMargin(mayaPrice: number): number {
-    const marginPercentage = 1.2;
-    return Math.round(mayaPrice * marginPercentage * 100) / 100;
+  async generateUniqueSlug(text: string): Promise<string> {
+    const slug = this.slugify(text);
+    let uniqueSlug = slug;
+    let counter = 1;
+
+    while (await this.slugExists(uniqueSlug)) {
+      uniqueSlug = `${slug}-${counter}`;
+      counter++;
+    }
+
+    return uniqueSlug;
+  }
+
+  private slugify(text: string): string {
+    return text
+      .toString()
+      .toLowerCase()
+      .trim()
+      .replace(/[\s\W-]+/g, '-');
+  }
+
+  private async slugExists(slug: string): Promise<boolean> {
+    const product =
+      await this.databaseService.prisma.productTemplate.findUnique({
+        where: { slug },
+      });
+    return !!product;
   }
 
   async getMostPopularProducts(limit: number = 6) {
