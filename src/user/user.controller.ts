@@ -12,6 +12,9 @@ import { UserService } from './user.service';
 import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { UpdateCommunicationSettingsDto } from './dto/communication-settings.dto';
+import { Role } from '@prisma/client';
+import { Roles } from 'src/auth/decorators/role.decorator';
+import { RoleGuard } from 'src/auth/guards/role.guard';
 
 @Controller('user')
 export class UserController {
@@ -28,6 +31,13 @@ export class UserController {
     return this.userService.findAll();
   }
 
+  @Get('/balance')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async getAccountBalance() {
+    return await this.userService.getAccountBalance();
+  }
+  
   @Get('me/preferences')
   @UseGuards(JwtAuthGuard)
   async getCommunicationSettings(@Req() req: any) {

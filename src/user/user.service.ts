@@ -8,10 +8,15 @@ import {
 import * as bcrypt from 'bcrypt';
 import { Role, User } from '.prisma/client';
 import { UpdateCommunicationSettingsDto } from './dto/communication-settings.dto';
+import axios from 'axios';
+import { ConfigService } from '@nestjs/config';
 
 @Injectable()
 export class UserService {
-  constructor(private databaseService: DatabaseService) {}
+  constructor(
+    private databaseService: DatabaseService,
+    private configService: ConfigService,
+  ) {}
   async create(createUserDto: Prisma.UserCreateInput): Promise<Partial<User>> {
     try {
       const user = await this.databaseService.prisma.user.findUnique({
@@ -146,5 +151,23 @@ export class UserService {
     }
 
     return user.balance.balance;
+  }
+
+
+  async getAccountBalance(): Promise<any> {
+    try {
+      const response = await axios.get(
+        'https://api.maya.net/connectivity/v1/account/balance',
+        {
+          headers: {
+            Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+      return response.data.account;
+    } catch (error) {
+      throw new InternalServerErrorException('Error fetching account balance');
+    }
   }
 }
