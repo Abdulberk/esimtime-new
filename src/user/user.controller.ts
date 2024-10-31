@@ -58,4 +58,12 @@ export class UserController {
       updateSettingsDto,
     );
   }
+
+
+  @Get('daily-stats')
+  @UseGuards(JwtAuthGuard)
+  async getDailyStats(@Req() req: any) {
+    const userId = req?.user?.sub;
+    return this.userService.getDailyStats(userId);
+  }
 }

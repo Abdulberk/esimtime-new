@@ -10,6 +10,7 @@ import { Role, User } from '.prisma/client';
 import { UpdateCommunicationSettingsDto } from './dto/communication-settings.dto';
 import axios from 'axios';
 import { ConfigService } from '@nestjs/config';
+import { subDays } from 'date-fns';
 
 @Injectable()
 export class UserService {
@@ -153,6 +154,54 @@ export class UserService {
     return user.balance.balance;
   }
 
+  async getDailyStats(userId: number) {
+    const today = new Date();
+    const last30Days = Array.from({ length: 30 }, (_, i) =>
+      subDays(today, i),
+    ).reverse();
+
+    const stats = await Promise.all(
+      last30Days.map(async (date) => {
+        const esims = await this.databaseService.prisma.esim.count({
+          where: {
+            userId,
+            createdAt: { gte: date, lt: subDays(date, -1) },
+          },
+        });
+
+        const plans = await this.databaseService.prisma.plan.count({
+          where: {
+            userId,
+            createdAt: { gte: date, lt: subDays(date, -1) },
+          },
+        });
+
+        return esims > 0 || plans > 0
+          ? { date: date.toISOString().split('T')[0], esims, plans }
+          : null;
+      }),
+    );
+
+    const filteredStats = stats.filter((entry) => entry !== null) as {
+      date: string;
+      esims: number;
+      plans: number;
+    }[];
+
+    const statsWithChange = filteredStats.map((current, i) => {
+      if (i === 0) return { ...current, esimChange: 0, planChange: 0 };
+
+      const previous = filteredStats[i - 1];
+      const esimChange =
+        ((current.esims - previous.esims) / previous.esims) * 100 || 0;
+      const planChange =
+        ((current.plans - previous.plans) / previous.plans) * 100 || 0;
+
+      return { ...current, esimChange, planChange };
+    });
+
+    return { stats: statsWithChange };
+  }
 
   async getAccountBalance(): Promise<any> {
     try {
