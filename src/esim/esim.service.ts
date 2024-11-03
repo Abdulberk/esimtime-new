@@ -121,6 +121,19 @@ export class EsimService {
     }
   }
 
+  async getMyEsims(userId: number): Promise<Esim[]> {
+    
+    try {
+      const esims = await this.databaseService.prisma.esim.findMany({
+        where: { userId },
+        
+      });
+      return esims;
+    } catch (error) {
+      throw new Error(error.message);
+    }
+  }
+
   async findByIccid(iccid: string): Promise<any> {
     try {
       const esim = await this.databaseService.prisma.esim.findUnique({

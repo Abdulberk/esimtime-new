@@ -43,4 +43,13 @@ export class EsimController {
     const userId = req.user.sub;
     return this.esimService.deleteEsim(iccid, userId);
   }
+
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.USER)
+  @Get('list')
+  async listMyEsims(@Req() req: any) {
+    const userId = req.user.sub;
+    return this.esimService.getMyEsims(userId);
+  }
+
 }
