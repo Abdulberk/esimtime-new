@@ -51,10 +51,12 @@ export class CustomerService {
     }
   }
 
-  async getCustomerById(id: number, userId: number): Promise<Customer> {
+  async getCustomerByUserId(userId: number): Promise<Customer> {
     try {
       const customer = await this.databaseService.prisma.customer.findFirst({
-        where: { id: Number(id), userId: userId },
+        where: {
+          userId: userId,
+        },
         include: {
           esims: {
             include: {
@@ -69,21 +71,19 @@ export class CustomerService {
       });
 
       if (!customer) {
-        throw new UnauthorizedException(
-          'You do not have access to this customer',
-        );
+        throw new UnauthorizedException('No customer found for this user');
       }
 
-      const serializedCustomers = JSON.parse(
+      const serializedCustomer = JSON.parse(
         JSON.stringify(customer, jsonBigIntReplacer),
       );
 
-      return serializedCustomers;
+      return serializedCustomer;
     } catch (error) {
       if (error instanceof UnauthorizedException) {
         throw error;
       } else {
-        throw new InternalServerErrorException('Failed to fetch customer');
+        throw new InternalServerErrorException('Failed to fetch customer data');
       }
     }
   }

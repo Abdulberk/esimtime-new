@@ -25,13 +25,13 @@ export class CustomerController {
     return this.customerService.getCustomers();
   }
 
+
   @UseGuards(JwtAuthGuard, RoleGuard)
   @Roles(Role.USER)
-  @Get(':id')
-  async getCustomerById(@Param('id') id: number, @Req() req) {
+  @Get()
+  async getCustomer(@Req() req) {
     const userId = req.user.sub;
-    console.log(userId);
-    return this.customerService.getCustomerById(id, userId);
+    return this.customerService.getCustomerByUserId(userId);
   }
 
   @UseGuards(JwtAuthGuard, RoleGuard)

@@ -5,6 +5,8 @@ import {
   BadRequestException,
   InternalServerErrorException,
   UnauthorizedException,
+  Logger,
+  NotFoundException,
 } from '@nestjs/common';
 import axios from 'axios';
 import { ConfigService } from '@nestjs/config';
@@ -12,9 +14,11 @@ import { CreateEsimDto } from './dto/create-esim.dto';
 import { SendSMSDto } from './dto/send-sms.dto';
 import { DatabaseService } from 'src/database/database.service';
 import { Esim } from '@prisma/client';
+import { PrismaClientKnownRequestError } from '@prisma/client/runtime/library';
 
 @Injectable()
 export class EsimService {
+  private readonly logger = new Logger(EsimService.name);
   constructor(
     private configService: ConfigService,
     private databaseService: DatabaseService,
@@ -122,15 +126,40 @@ export class EsimService {
   }
 
   async getMyEsims(userId: number): Promise<Esim[]> {
-    
     try {
       const esims = await this.databaseService.prisma.esim.findMany({
         where: { userId },
-        
       });
+
+      if (!esims?.length) {
+        throw new NotFoundException(
+          `No eSIMs found for user with ID: ${userId}`,
+        );
+      }
+
       return esims;
     } catch (error) {
-      throw new Error(error.message);
+      // Log error for debugging
+      this.logger.error(`Failed to fetch eSIMs for user ${userId}`, {
+        error: error.message,
+        stack: error.stack,
+      });
+
+      // Handle Prisma specific errors
+      if (error instanceof PrismaClientKnownRequestError) {
+        switch (error.code) {
+          case 'P2025':
+            throw new NotFoundException('Requested resource not found');
+          default:
+            throw new InternalServerErrorException('Database operation failed');
+        }
+      }
+
+      if (error.status) {
+        throw error;
+      }
+
+      throw new InternalServerErrorException('An unexpected error occurred');
     }
   }
 
