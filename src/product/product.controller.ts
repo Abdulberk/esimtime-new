@@ -17,10 +17,11 @@ import { Role } from '@prisma/client';
 import { RoleGuard } from 'src/auth/guards/role.guard';
 import { Roles } from 'src/auth/decorators/role.decorator';
 import { ToggleShowcaseDTO } from './dto/toggle-showcase.dto';
+import { DatabaseService } from 'src/database/database.service';
 
 @Controller('product')
 export class ProductController {
-  constructor(private readonly productService: ProductService) {}
+  constructor(private readonly productService: ProductService,private readonly databaseService:DatabaseService) {}
 
   @Post('create')
   @UseGuards(JwtAuthGuard)
@@ -83,5 +84,34 @@ export class ProductController {
   async getProductById(@Param('id') id: number) {
     const product = await this.productService.getProductById(id);
     return product;
+  }
+
+  @Get('debug/maya-products')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.USER)
+  async getDebugMayaProducts() {
+    const mayaProducts = await this.databaseService.prisma.mayaProduct.findMany(
+      {
+        take: 10
+      },
+    );
+    return mayaProducts;
+  }
+
+  @Get('debug/product-templates')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.USER)
+  async getDebugProductTemplates() {
+    const templates =
+      await this.databaseService.prisma.productTemplate.findMany({
+        take: 10,
+        orderBy: {
+          createdAt: 'desc',
+        },
+        include: {
+          planType: true, 
+        },
+      });
+    return templates;
   }
 }

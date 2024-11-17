@@ -5,6 +5,8 @@ import {
   InternalServerErrorException,
   NotFoundException,
   BadRequestException,
+  OnModuleInit,
+  Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from 'src/database/database.service';
@@ -15,19 +17,21 @@ import { TemplateType } from './interfaces/filter-products.interface';
 import { FilterProductDTO } from './dto/filter-products.dto';
 import { RedisService } from '@app/common/redis/redis.service';
 import { S3Service } from 'src/s3/s3.service';
-import { LoggerService } from '@app/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { getRandomInt, adjustPrice } from './utils/helper-functions';
+import * as fs from 'fs';
+import * as path from 'path';
+import { Validity } from './dto/filter-products.dto';
 
 @Injectable()
 export class ProductService {
   private readonly profitMargin = 0.2;
+  private readonly logger = new Logger(ProductService.name);
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly configService: ConfigService,
     private readonly redisService: RedisService,
     private readonly s3Service: S3Service,
-    private readonly logger: LoggerService,
   ) {}
 
   async toggleInShowcase(
@@ -209,33 +213,66 @@ export class ProductService {
   }
 
   async filterProducts(query: FilterProductDTO) {
-    const { type, country, region } = query;
+    const { type, country, region, validity } = query;
+
     try {
-      const enumType = this.getEnumValueFromString(type, TemplateGroup);
-
-      if (!enumType) {
-        throw new Error('Invalid template group');
-      }
-
-      const whereClause: Prisma.ProductTemplateWhereInput = {
-        templateGroup: enumType,
+      const whereConditions: Prisma.ProductTemplateWhereInput = {
+        templateGroup:
+          type === TemplateType.LOCAL
+            ? TemplateGroup.LOCAL
+            : TemplateGroup.REGIONAL,
       };
 
-      if (type === TemplateGroup.LOCAL.toLowerCase() && country) {
-        whereClause.validCountry = { has: country };
+      // LOCAL planlar için
+      if (type === TemplateType.LOCAL) {
+        if (!country) {
+          throw new BadRequestException('Country is required for local type');
+        }
+        whereConditions.validCountry = {
+          equals: [country.toUpperCase()],
+        };
       }
 
-      if (type === TemplateGroup.REGIONAL.toLowerCase() && region) {
-        whereClause.region = region;
+      // REGIONAL planlar için
+      if (type === TemplateType.REGIONAL && region) {
+        whereConditions.region = {
+          equals: region.toLowerCase(), // region'ı lowercase olarak ara
+        };
       }
+
+      // Validity kontrolü
+      if (validity) {
+        const validityMap = {
+          [Validity.FIVE_DAYS]: 6,
+          [Validity.TEN_DAYS]: 11,
+          [Validity.FIFTEEN_DAYS]: 16,
+          [Validity.THIRTY_DAYS]: 31,
+        };
+        whereConditions.validityDays = validityMap[validity];
+      }
+
+      // Debug için log
+      this.logger.log('Filter query:', {
+        type,
+        country,
+        region: region?.toLowerCase(), // log'da da lowercase göster
+        validity,
+        whereConditions,
+      });
 
       const products =
         await this.databaseService.prisma.productTemplate.findMany({
-          where: whereClause,
-
+          where: whereConditions,
+          orderBy: [
+            {
+              maxDataAllowance: 'asc',
+            },
+            {
+              price: 'asc',
+            },
+          ],
         });
 
-        
       if (!products || products.length === 0) {
         throw new NotFoundException('No products found for the query');
       }
@@ -245,11 +282,10 @@ export class ProductService {
       if (error instanceof NotFoundException) {
         throw error;
       }
-
-      throw new InternalServerErrorException(error.message);
+      this.logger.error('Filter products error:', error);
+      throw new InternalServerErrorException('Failed to filter products');
     }
   }
-
   private getEnumValueFromString<T>(
     value: string,
     enumObject: T,
@@ -303,116 +339,141 @@ export class ProductService {
     return 'Plan types saved successfully';
   }
 
-  //@Cron(CronExpression.EVERY_MINUTE)
+  @Cron(CronExpression.EVERY_HOUR)
   async syncProductTemplates() {
-    this.logger.log('Starting product template sync from the database...');
+    this.logger.log('Starting product template sync...');
 
     try {
-      const planTypes = await this.databaseService.prisma.planType.findMany();
+      const [planTypes, mayaProducts] = await Promise.all([
+        this.databaseService.prisma.planType.findMany(),
+        this.databaseService.prisma.mayaProduct.findMany(),
+      ]);
 
-      if (!planTypes || planTypes.length === 0) {
-        throw new Error('No plan types found in the database');
+      if (!planTypes.length || !mayaProducts.length) {
+        throw new Error('No plan types or Maya products found');
       }
 
-      const mayaProducts =
-        await this.databaseService.prisma.mayaProduct.findMany();
-
-      if (!mayaProducts || mayaProducts.length === 0) {
-        throw new Error('No products found in the Maya product database');
-      }
-
-      for (const planType of planTypes) {
-        try {
-          this.logger.log(
-            `Syncing plan type ID: ${planType.uid}, Name: ${planType.name}`,
-          );
-
-          const existingProduct = mayaProducts.find(
-            (product) =>
-              product.country_iso3 === planType.countries[0] &&
-              product.data_gb === planType.dataQuotaMb / 1000 &&
-              product.duration_days === planType.validityDays - 1,
-          );
-
-          if (!existingProduct) {
-            this.logger.warn(
-              `No matching product found for plan type ID: ${planType.uid}`,
+      const operations = planTypes
+        .map((planType) => {
+          try {
+            const existingProduct = mayaProducts.find(
+              (product) =>
+                product.country_iso3 === planType.countries[0] &&
+                product.data_gb === planType.dataQuotaMb / 1000 &&
+                product.duration_days === planType.validityDays - 1,
             );
-            continue;
-          }
 
-          const planTypeRecord =
-            await this.databaseService.prisma.planType.findUnique({
-              where: { uid: planType.uid },
-            });
+            if (!existingProduct) {
+              return null;
+            }
 
-          if (!planTypeRecord) {
-            this.logger.warn(
-              `No matching planType record found for plan type UID: ${planType.uid}`,
+            const templateGroup =
+              planType.countries.length > 1
+                ? TemplateGroup.REGIONAL
+                : TemplateGroup.LOCAL;
+
+            let region: string;
+            if (templateGroup === TemplateGroup.REGIONAL) {
+              const templateNameLower = planType.name.toLowerCase();
+              if (templateNameLower.includes('europe')) {
+                region = 'europe';
+              } else if (templateNameLower.includes('asia')) {
+                region = 'asia';
+              } else if (templateNameLower.includes('caribbean')) {
+                region = 'caribbean';
+              } else if (templateNameLower.includes('caucasus')) {
+                region = 'caucasus';
+              } else if (templateNameLower.includes('balkans')) {
+                region = 'balkans';
+              } else if (templateNameLower.includes('middle east')) {
+                region = 'middle_east';
+              } else if (templateNameLower.includes('oceania')) {
+                region = 'oceania';
+              } else if (templateNameLower.includes('latin america')) {
+                region = 'latam';
+              } else {
+                // Eğer bölge adı template adından çıkarılamazsa log at
+                region = existingProduct.country_iso2;
+                this.logger.warn(
+                  `Could not determine region from template name: ${planType.name}`,
+                );
+              }
+            } else {
+              // LOCAL planlar için ülke kodu
+              region = existingProduct.country_iso2;
+            }
+
+            const originalPrice = Number(existingProduct.price);
+            const calculatedPrice = adjustPrice(originalPrice);
+            const slug = this.slugify(planType.name);
+
+            return {
+              where: {
+                planTypeId: planType.id.toString(),
+              },
+              update: {
+                templateName: planType.name,
+                region,
+                validCountry: planType.countries,
+                trafficPolicyId: planType.policyId,
+                trafficPolicyName: planType.policyName,
+                maxDataAllowance: planType.dataQuotaMb,
+                validityDays: planType.validityDays,
+                price: calculatedPrice,
+                slug,
+                templateGroup,
+              },
+              create: {
+                templateName: planType.name,
+                region,
+                validCountry: planType.countries,
+                trafficPolicyId: planType.policyId,
+                trafficPolicyName: planType.policyName,
+                maxDataAllowance: planType.dataQuotaMb,
+                validityDays: planType.validityDays,
+                slug,
+                price: calculatedPrice,
+                planTypeId: planType.id.toString(),
+                inShowCase: true,
+                templateGroup,
+              },
+            };
+          } catch (error) {
+            this.logger.error(
+              `Error preparing operation for plan type ${planType.uid}:`,
+              error,
             );
-            continue;
+            return null;
           }
+        })
+        .filter(Boolean);
 
-          const originalPrice = Number(existingProduct.price);
-          const calculatedPrice = adjustPrice(originalPrice);
+      const CHUNK_SIZE = 50;
+      let processed = 0;
 
-          await this.databaseService.prisma.productTemplate.upsert({
-            where: {
-              planTypeId: planTypeRecord.id,
-            },
-            update: {
-              templateName: planType.name,
-              region: existingProduct.country_iso2,
-              validCountry: planType.countries,
-              trafficPolicyId: planType.policyId,
-              trafficPolicyName: planType.policyName,
-              maxDataAllowance: planType.dataQuotaMb,
-              validityDays: planType.validityDays,
-              price: calculatedPrice,
-              slug: await this.generateUniqueSlug(planType.name),
-              templateGroup:
-                existingProduct.plan_type === 'REGIONAL'
-                  ? TemplateGroup.REGIONAL
-                  : TemplateGroup.LOCAL,
-            },
-            create: {
-              templateName: planType.name,
-              region: existingProduct.country_iso2,
-              validCountry: planType.countries,
-              trafficPolicyId: planType.policyId,
-              trafficPolicyName: planType.policyName,
-              maxDataAllowance: planType.dataQuotaMb,
-              validityDays: planType.validityDays,
-              slug: await this.generateUniqueSlug(planType.name),
-              price: calculatedPrice,
-              planTypeId: planTypeRecord.id,
-              primaryImageUrl:
-                await this.s3Service.getRandomImageFromFolder(
-                  'product/covers/',
-                ),
-              inShowCase: true,
-              templateGroup:
-                existingProduct.plan_type === 'REGIONAL'
-                  ? TemplateGroup.REGIONAL
-                  : TemplateGroup.LOCAL,
-            },
-          });
+      for (let i = 0; i < operations.length; i += CHUNK_SIZE) {
+        const chunk = operations.slice(i, i + CHUNK_SIZE);
 
-          this.logger.log(`Successfully synced plan type ID: ${planType.uid}`);
-        } catch (error) {
-          this.logger.error(
-            `Failed to sync plan type ID: ${planType.uid}. Error: ${error.message}`,
-            error.stack,
-          );
-        }
+        await Promise.all(
+          chunk.map((operation) =>
+            this.databaseService.prisma.productTemplate.upsert(operation),
+          ),
+        );
+
+        processed += chunk.length;
+        this.logger.log(
+          `Processed ${processed} of ${operations.length} templates`,
+        );
       }
 
-      this.logger.log('Completed product template sync process.');
+      this.logger.log('Completed product template sync process');
+      return `Successfully synced ${processed} templates`;
     } catch (error) {
       this.logger.error(
         `Error syncing product templates: ${error.message}`,
         error.stack,
       );
+      throw error;
     }
   }
 
