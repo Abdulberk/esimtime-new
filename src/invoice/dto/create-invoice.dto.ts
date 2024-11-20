@@ -50,7 +50,6 @@ export class CreateInvoiceDto {
   @IsNumber()
   userId: number;
 
-
   @IsNotEmpty()
   @IsDateString()
   invoiceDate: string;

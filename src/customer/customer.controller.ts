@@ -25,7 +25,6 @@ export class CustomerController {
     return this.customerService.getCustomers();
   }
 
-
   @UseGuards(JwtAuthGuard, RoleGuard)
   @Roles(Role.USER)
   @Get()

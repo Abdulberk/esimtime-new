@@ -165,10 +165,10 @@ export class InvoiceService {
 
   private async generatePdfFromHtml(htmlContent: string): Promise<Buffer> {
     const browser = await puppeteer.launch({
-  headless: true,
-  args: ['--no-sandbox', '--disable-setuid-sandbox'],
-});
-    
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    });
+
     const page = await browser.newPage();
     await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
 
@@ -258,5 +258,31 @@ export class InvoiceService {
     }
 
     return invoice;
+  }
+
+  async generateInvoicePdfForDownload(
+    invoiceId: number,
+    userId: number,
+  ): Promise<string> {
+    const invoice = await this.getInvoice(invoiceId, userId);
+    if (!invoice) {
+      throw new NotFoundException('Fatura bulunamadı.');
+    }
+
+    const htmlContent = await this.generateInvoiceHtml({
+      invoiceId: invoice.id,
+      invoiceDate: invoice.invoiceDate,
+      dueDate: invoice.dueDate,
+      items: invoice.items,
+      totalAmount: invoice.totalAmount,
+      currency: invoice.currency,
+    });
+
+    const pdfBuffer = await this.generatePdfFromHtml(htmlContent);
+
+    const s3Key = `invoices/invoice-${invoiceId}-${Date.now()}.pdf`;
+    await this.s3Service.uploadFile(s3Key, pdfBuffer, 'application/pdf');
+
+    return this.s3Service.getPresignedDownloadUrl(s3Key);
   }
 }

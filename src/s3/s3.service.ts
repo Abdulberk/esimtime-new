@@ -79,10 +79,8 @@ export class S3Service {
         throw new Error('No images found in the specified S3 folder');
       }
 
-
       const randomImageKey = images[Math.floor(Math.random() * images.length)];
 
-      
       return `https://do23ht5tkvefc.cloudfront.net/${randomImageKey}`;
     } catch (error) {
       console.error('Error fetching random image from S3:', error.message);

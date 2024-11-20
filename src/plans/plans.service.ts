@@ -88,9 +88,10 @@ export class PlansService {
     start_time?: string,
     autoRecharge: boolean = false,
   ) {
-    const productTemplateWithPlanType = await this.getProductWithPlanType(productId);
-    const productTemplate = productTemplateWithPlanType
-    const planTypeData = productTemplateWithPlanType.planType
+    const productTemplateWithPlanType =
+      await this.getProductWithPlanType(productId);
+    const productTemplate = productTemplateWithPlanType;
+    const planTypeData = productTemplateWithPlanType.planType;
 
     await this.validateInput(
       userId,
@@ -112,7 +113,7 @@ export class PlansService {
           },
         });
 
-        console.log("Order created:", order.id);
+        console.log('Order created:', order.id);
         try {
           const esim = await this.handleEsimCreationOrUpdate(
             createEsim,
@@ -133,7 +134,6 @@ export class PlansService {
               start_time,
               planTypeData,
               autoRecharge,
-
             );
           } else {
             planResult = await this.activatePlan(
@@ -192,7 +192,6 @@ export class PlansService {
             select: { name: true, email: true },
           });
 
-      
           const invoiceItems = [
             {
               description: productTemplate.templateName,
@@ -218,7 +217,7 @@ export class PlansService {
             },
             items: invoiceItems,
           };
-           this.invoiceService.createInvoice(createInvoiceDto, order.id);
+          this.invoiceService.createInvoice(createInvoiceDto, order.id);
 
           const invoiceUrl =
             await this.invoiceService.generateInvoice(createInvoiceDto);
@@ -320,7 +319,7 @@ export class PlansService {
         throw new NotFoundException('Product not found');
       }
 
-      const mayaPlanType = productTemplateWithPlanType.planType.uid
+      const mayaPlanType = productTemplateWithPlanType.planType.uid;
       const planTypeData = await this.fetchPlanType(mayaPlanType);
 
       await this.databaseService.prisma.planType.upsert({
@@ -410,7 +409,7 @@ export class PlansService {
 
   private async fetchPlanType(planTypeId: string): Promise<any> {
     try {
-      console.log('planTypeIddd: ', planTypeId)
+      console.log('planTypeIddd: ', planTypeId);
       const response = await axios.get(
         `https://api.maya.net/connectivity/v1/plan-type/${planTypeId}`,
         {
@@ -451,7 +450,6 @@ export class PlansService {
       countries: planTypeData.countries_enabled,
       policyId: planTypeData.policy_id,
       policyName: planTypeData.policy_name,
-
     };
   }
 
@@ -680,8 +678,8 @@ export class PlansService {
     autoRecharge: boolean = false,
   ) {
     try {
-      console.log(esim)
-      console.log(planTypeId)
+      console.log(esim);
+      console.log(planTypeId);
       const planResponse = await axios.post(
         `https://api.maya.net/connectivity/v1/esim/${esim.iccid}/plan/${planTypeId}`,
         {},
@@ -754,7 +752,8 @@ export class PlansService {
 
       if (error.response && error.response.status === 400) {
         throw new BadRequestException(
-          error.response.data.message || 'Invalid data provided for plan activation.',
+          error.response.data.message ||
+            'Invalid data provided for plan activation.',
         );
       }
 

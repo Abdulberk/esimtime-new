@@ -51,5 +51,4 @@ export class EsimController {
     const userId = req.user.sub;
     return this.esimService.getMyEsims(userId);
   }
-
 }

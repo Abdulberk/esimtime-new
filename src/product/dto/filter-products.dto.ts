@@ -32,7 +32,4 @@ export class FilterProductDTO {
   @IsOptional()
   @IsEnum(Validity)
   validity?: Validity;
-
- 
-
 }

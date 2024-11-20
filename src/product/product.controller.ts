@@ -21,7 +21,10 @@ import { DatabaseService } from 'src/database/database.service';
 
 @Controller('product')
 export class ProductController {
-  constructor(private readonly productService: ProductService,private readonly databaseService:DatabaseService) {}
+  constructor(
+    private readonly productService: ProductService,
+    private readonly databaseService: DatabaseService,
+  ) {}
 
   @Post('create')
   @UseGuards(JwtAuthGuard)
@@ -92,7 +95,7 @@ export class ProductController {
   async getDebugMayaProducts() {
     const mayaProducts = await this.databaseService.prisma.mayaProduct.findMany(
       {
-        take: 10
+        take: 10,
       },
     );
     return mayaProducts;
@@ -109,7 +112,7 @@ export class ProductController {
           createdAt: 'desc',
         },
         include: {
-          planType: true, 
+          planType: true,
         },
       });
     return templates;

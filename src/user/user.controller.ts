@@ -37,7 +37,7 @@ export class UserController {
   async getAccountBalance() {
     return await this.userService.getAccountBalance();
   }
-  
+
   @Get('me/preferences')
   @UseGuards(JwtAuthGuard)
   async getCommunicationSettings(@Req() req: any) {
@@ -58,7 +58,6 @@ export class UserController {
       updateSettingsDto,
     );
   }
-
 
   @Get('daily-stats')
   @UseGuards(JwtAuthGuard)

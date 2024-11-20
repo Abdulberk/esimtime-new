@@ -33,4 +33,18 @@ export class InvoiceController {
 
     return invoice;
   }
+
+  @UseGuards(JwtAuthGuard)
+  @Get(':invoiceId/download')
+  async downloadInvoice(
+    @Param('invoiceId') invoiceId: number,
+    @Req() req: Request,
+  ) {
+    const userId = req.user['sub'];
+    const pdfUrl = await this.invoiceService.generateInvoicePdfForDownload(
+      invoiceId,
+      userId,
+    );
+    return { url: pdfUrl };
+  }
 }
