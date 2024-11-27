@@ -254,9 +254,11 @@ export class AuthService {
       );
     }
   }
-  async validateUser(loginAuthDto: LoginDto): Promise<User> {
-    const userExists = await this.userService.findByEmail(loginAuthDto.email);
 
+  async validateUser(
+    loginAuthDto: LoginDto,
+  ): Promise<User & { remoteCustomerId: string; customerId: number }> {
+    const userExists = await this.userService.findByEmail(loginAuthDto.email);
     if (!userExists) {
       throw new UnauthorizedException('Invalid credentials');
     }

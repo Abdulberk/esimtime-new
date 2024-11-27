@@ -98,14 +98,30 @@ export class UserService {
       data: { role },
     });
   }
-  async findByEmail(email: string): Promise<User> {
+  async findByEmail(
+    email: string,
+  ): Promise<User & { remoteCustomerId: string; customerId: number }> {
     try {
       const user = await this.databaseService.prisma.user.findUnique({
         where: {
           email: email,
         },
+        include: {
+          customer: {
+            select: { id: true, mayaId: true },
+          },
+        },
       });
-      return user;
+
+      if (!user) return null;
+
+      const { customer, ...userWithoutCustomer } = user;
+
+      return {
+        ...userWithoutCustomer,
+        customerId: customer?.id,
+        remoteCustomerId: customer?.mayaId,
+      };
     } catch (error) {
       throw new InternalServerErrorException(error.message);
     }

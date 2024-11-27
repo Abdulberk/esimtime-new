@@ -15,6 +15,7 @@ export enum Validity {
   THIRTY_DAYS = '30d',
 }
 
+
 export class FilterProductDTO {
   @IsEnum(TemplateType)
   @IsNotEmpty()
