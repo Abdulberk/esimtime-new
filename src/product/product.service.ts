@@ -5,7 +5,6 @@ import {
   InternalServerErrorException,
   NotFoundException,
   BadRequestException,
-  OnModuleInit,
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -18,21 +17,34 @@ import { FilterProductDTO } from './dto/filter-products.dto';
 import { RedisService } from '@app/common/redis/redis.service';
 import { S3Service } from 'src/s3/s3.service';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { getRandomInt, adjustPrice } from './utils/helper-functions';
-import * as fs from 'fs';
-import * as path from 'path';
+import { adjustPrice } from './utils/helper-functions';
 import { Validity } from './dto/filter-products.dto';
+import { countries, initializeCountries } from './utils/countries.util';
+import { RedisPrefixEnum } from '@app/common/redis/enums/redis-prefix.enum';
+
+interface CountryOption {
+  name: string;
+  alpha2: string;
+  alpha3: string;
+}
 
 @Injectable()
 export class ProductService {
-  private readonly profitMargin = 0.2;
   private readonly logger = new Logger(ProductService.name);
+  private readonly CACHE_TTL = 86400;
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly configService: ConfigService,
     private readonly redisService: RedisService,
     private readonly s3Service: S3Service,
-  ) {}
+  ) {
+    initializeCountries();
+  }
+
+  private readonly CACHE_KEYS = {
+    AVAILABLE_COUNTRIES: 'available',
+    POPULAR_PRODUCTS: 'popular',
+  } as const;
 
   async toggleInShowcase(
     productIds: number[],
@@ -66,6 +78,90 @@ export class ProductService {
     }
   }
 
+  async getAvailableCountries() {
+    try {
+      const startTime = performance.now();
+
+      const cached = await this.redisService.get(
+        RedisPrefixEnum.COUNTRIES,
+        this.CACHE_KEYS.AVAILABLE_COUNTRIES,
+      );
+
+      if (cached) {
+        this.logger.debug(`Cache hit in ${performance.now() - startTime}ms`);
+        return JSON.parse(cached);
+      }
+
+      this.logger.debug(`Cache miss in ${performance.now() - startTime}ms`);
+
+      const products =
+        await this.databaseService.prisma.productTemplate.findMany({
+          where: { templateGroup: 'LOCAL' },
+          select: { validCountry: true },
+          distinct: ['validCountry'],
+        });
+
+      const uniqueCountries = new Set<string>();
+      products.forEach((product) => {
+        if (Array.isArray(product.validCountry)) {
+          product.validCountry.forEach((country) =>
+            uniqueCountries.add(country),
+          );
+        }
+      });
+
+      const countryDetails = await this.processCountryDetails(uniqueCountries);
+
+      await this.redisService.set(
+        RedisPrefixEnum.COUNTRIES,
+        this.CACHE_KEYS.AVAILABLE_COUNTRIES,
+        JSON.stringify(countryDetails),
+        this.CACHE_TTL,
+      );
+
+      this.logger.debug(
+        `Total operation took ${performance.now() - startTime}ms`,
+      );
+      return countryDetails;
+    } catch (error) {
+      this.logger.error('Error in getAvailableCountries:', {
+        error: error.message,
+        stack: error.stack,
+      });
+      throw new InternalServerErrorException(
+        'Failed to fetch available countries',
+      );
+    }
+  }
+
+  async invalidateCountriesCache(): Promise<void> {
+    try {
+      await this.redisService.delete(
+        RedisPrefixEnum.COUNTRIES,
+        this.CACHE_KEYS.AVAILABLE_COUNTRIES,
+      );
+      this.logger.log('Countries cache invalidated successfully');
+    } catch (error) {
+      this.logger.error('Failed to invalidate countries cache', error);
+      throw error;
+    }
+  }
+
+  async updateCountriesCache(): Promise<void> {
+    try {
+      const countries = await this.getAvailableCountries();
+      await this.redisService.set(
+        RedisPrefixEnum.COUNTRIES,
+        this.CACHE_KEYS.AVAILABLE_COUNTRIES,
+        JSON.stringify(countries),
+        this.CACHE_TTL,
+      );
+      this.logger.log('Countries cache updated successfully');
+    } catch (error) {
+      this.logger.error('Failed to update countries cache', error);
+      throw error;
+    }
+  }
   async createProductTemplate(createProductDTO: CreateProductTemplateDTO) {
     const {
       templateName,
@@ -223,7 +319,6 @@ export class ProductService {
             : TemplateGroup.REGIONAL,
       };
 
-      // LOCAL planlar için
       if (type === TemplateType.LOCAL) {
         if (!country) {
           throw new BadRequestException('Country is required for local type');
@@ -233,14 +328,12 @@ export class ProductService {
         };
       }
 
-      // REGIONAL planlar için
       if (type === TemplateType.REGIONAL && region) {
         whereConditions.region = {
-          equals: region.toLowerCase(), // region'ı lowercase olarak ara
+          equals: region.toLowerCase(),
         };
       }
 
-      // Validity kontrolü
       if (validity) {
         const validityMap = {
           [Validity.FIVE_DAYS]: 6,
@@ -251,11 +344,10 @@ export class ProductService {
         whereConditions.validityDays = validityMap[validity];
       }
 
-      // Debug için log
       this.logger.log('Filter query:', {
         type,
         country,
-        region: region?.toLowerCase(), // log'da da lowercase göster
+        region: region?.toLowerCase(),
         validity,
         whereConditions,
       });
@@ -339,7 +431,7 @@ export class ProductService {
     return 'Plan types saved successfully';
   }
 
-  @Cron(CronExpression.EVERY_HOUR)
+  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
   async syncProductTemplates() {
     this.logger.log('Starting product template sync...');
 
@@ -392,14 +484,14 @@ export class ProductService {
               } else if (templateNameLower.includes('latin america')) {
                 region = 'latam';
               } else {
-                // Eğer bölge adı template adından çıkarılamazsa log at
+          
                 region = existingProduct.country_iso2;
                 this.logger.warn(
                   `Could not determine region from template name: ${planType.name}`,
                 );
               }
             } else {
-              // LOCAL planlar için ülke kodu
+            
               region = existingProduct.country_iso2;
             }
 
@@ -535,5 +627,33 @@ export class ProductService {
         'Failed to fetch popular products',
       );
     }
+  }
+
+  private async processCountryDetails(
+    uniqueCountries: Set<string>,
+  ): Promise<CountryOption[]> {
+    const countryDetails = Array.from(uniqueCountries)
+      .map((alpha3) => {
+        try {
+          const alpha2 = countries.alpha3ToAlpha2(alpha3);
+          if (!alpha2) return null;
+
+          const name = countries.getName(alpha2, 'en', { select: 'official' });
+          if (!name) return null;
+
+          return {
+            name,
+            alpha2,
+            alpha3,
+          };
+        } catch (error) {
+          this.logger.warn(`Error processing country code: ${alpha3}`);
+          return null;
+        }
+      })
+      .filter((country): country is CountryOption => country !== null)
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    return countryDetails;
   }
 }

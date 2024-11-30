@@ -7,11 +7,12 @@ import {
   Query,
   Param,
   Patch,
+  Logger,
+  InternalServerErrorException,
 } from '@nestjs/common';
 import { ProductService } from './product.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { CreateProductTemplateDTO } from './dto/create-product.dto';
-import { Prisma, TemplateGroup } from '@prisma/client';
 import { FilterProductDTO } from './dto/filter-products.dto';
 import { Role } from '@prisma/client';
 import { RoleGuard } from 'src/auth/guards/role.guard';
@@ -21,6 +22,7 @@ import { DatabaseService } from 'src/database/database.service';
 
 @Controller('product')
 export class ProductController {
+  private readonly logger = new Logger(ProductController.name);
   constructor(
     private readonly productService: ProductService,
     private readonly databaseService: DatabaseService,
@@ -31,6 +33,8 @@ export class ProductController {
   async createProductTemplate(@Body() body: CreateProductTemplateDTO) {
     try {
       const result = await this.productService.createProductTemplate(body);
+      await this.productService.updateCountriesCache();
+
       return result;
     } catch (error) {
       return { message: error.message };
@@ -71,6 +75,23 @@ export class ProductController {
   @Post('save')
   async saveProducts(@Body() body: { products: any[] }) {
     return this.productService.saveProducts(body.products);
+  }
+
+
+  @Get('available-countries')
+  async getAvailableCountries() {
+    try {
+      return await this.productService.getAvailableCountries();
+    } catch (error) {
+      this.logger.error('Failed to fetch available countries', {
+        error: error.message,
+        stack: error.stack,
+      });
+
+      throw new InternalServerErrorException(
+        'Unable to retrieve country list at this time',
+      );
+    }
   }
 
   @Post('save/plan-types')
