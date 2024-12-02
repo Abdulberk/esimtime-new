@@ -484,14 +484,12 @@ export class ProductService {
               } else if (templateNameLower.includes('latin america')) {
                 region = 'latam';
               } else {
-          
                 region = existingProduct.country_iso2;
                 this.logger.warn(
                   `Could not determine region from template name: ${planType.name}`,
                 );
               }
             } else {
-            
               region = existingProduct.country_iso2;
             }
 

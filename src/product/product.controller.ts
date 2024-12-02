@@ -77,7 +77,6 @@ export class ProductController {
     return this.productService.saveProducts(body.products);
   }
 
-
   @Get('available-countries')
   async getAvailableCountries() {
     try {

@@ -15,9 +15,79 @@ export class StripeService {
   public readonly stripe: Stripe;
   constructor(
     @Inject(MODULE_OPTIONS_TOKEN) private options: StripeModuleOptions,
-    private readonly configService: ConfigService
+    private readonly configService: ConfigService,
   ) {
     this.stripe = new Stripe(this.options.apiKey, this.options.options);
+  }
+
+  async getUserTransactions(userId: number) {
+    try {
+      const sessions = await this.stripe.checkout.sessions.list({
+        limit: 10,
+        expand: ['data.payment_intent'],
+      });
+
+      const userSessions = sessions.data.filter(
+        (session) =>
+          session.metadata?.userId === userId.toString() &&
+          session.payment_status === 'paid',
+      );
+
+      const transactions = await Promise.all(
+        userSessions.map(async (session) => {
+          try {
+            if (!session.payment_intent) {
+              return null;
+            }
+
+            const paymentIntent =
+              typeof session.payment_intent === 'string'
+                ? await this.stripe.paymentIntents.retrieve(
+                    session.payment_intent,
+                  )
+                : session.payment_intent;
+
+            if (!paymentIntent.latest_charge) {
+              return null;
+            }
+
+            const charge = await this.stripe.charges.retrieve(
+              paymentIntent.latest_charge as string,
+            );
+
+            return {
+              id: charge.id,
+              amount: charge.amount / 100,
+              currency: charge.currency,
+              status: charge.status,
+              created: new Date(charge.created * 1000),
+              paymentMethod: charge.payment_method_details?.type || 'unknown',
+              description: charge.description || 'Account Top-up',
+              receipt_url: charge.receipt_url,
+              metadata: session.metadata,
+            };
+          } catch (error) {
+            console.error('Error processing transaction:', error);
+            return null;
+          }
+        }),
+      );
+
+      const validTransactions = transactions.filter(
+        (transaction): transaction is NonNullable<typeof transaction> =>
+          transaction !== null,
+      );
+
+      return {
+        success: true,
+        transactions: validTransactions,
+      };
+    } catch (error) {
+      console.error('Error fetching user transactions:', error);
+      throw new InternalServerErrorException(
+        'Failed to fetch user transactions',
+      );
+    }
   }
 
   async verifySession(
@@ -69,6 +139,7 @@ export class StripeService {
       metadata: {
         userId: userId.toString(),
         amount: amount.toString(),
+        type: 'top_up',
       },
     });
 

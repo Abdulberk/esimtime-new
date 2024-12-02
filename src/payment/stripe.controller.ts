@@ -44,6 +44,13 @@ export class StripeController {
     return await this.stripeService.getAllTransactions();
   }
 
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.USER)
+  @Get('user-transactions')
+  async getUserTransactions(@CurrentUser() userId: number) {
+    return await this.stripeService.getUserTransactions(userId);
+  }
+
   @Get('success')
   @Render('success')
   async paymentSuccess(
@@ -53,9 +60,9 @@ export class StripeController {
     try {
       const session = await this.stripeService.verifySession(
         sessionId,
-        parseInt(userId, 10)
+        parseInt(userId, 10),
       );
-  
+
       return {
         userId: userId,
         amount: session.amount_total / 100,
@@ -70,7 +77,6 @@ export class StripeController {
       };
     }
   }
-
 
   @Get('failure')
   @Render('failed')

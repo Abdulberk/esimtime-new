@@ -28,7 +28,7 @@ export function rawBodyMiddleware(options: RawBodyMiddlewareOptions): unknown {
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    logger: ['error', 'warn', 'log', 'debug', 'verbose'], 
+    logger: ['error', 'warn', 'log', 'debug', 'verbose'],
   });
 
   app.useStaticAssets(join(__dirname, '..', 'public'));
