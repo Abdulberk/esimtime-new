@@ -6,13 +6,15 @@ import {
   MODULE_OPTIONS_TOKEN,
 } from './interfaces/stripe.module-definition';
 import { StripeController } from './stripe.controller';
+import { JwtModule } from '@nestjs/jwt';
+import { NotificationModule } from 'src/notification/notification.module';
 
 @Module({})
 export class StripeModule extends ConfigurableModuleClass {
   static forRootAsync(): DynamicModule {
     return {
       module: StripeModule,
-      imports: [ConfigModule],
+      imports: [ConfigModule, JwtModule.register({})],
       providers: [
         {
           provide: MODULE_OPTIONS_TOKEN,

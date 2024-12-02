@@ -2,7 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'path';
-import { RawBodyRequest, ValidationPipe } from '@nestjs/common';
+import { Logger, RawBodyRequest, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request, Response } from 'express';
 import * as express from 'express';
@@ -27,7 +27,9 @@ export function rawBodyMiddleware(options: RawBodyMiddlewareOptions): unknown {
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, {});
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    logger: ['error', 'warn', 'log', 'debug', 'verbose'], 
+  });
 
   app.useStaticAssets(join(__dirname, '..', 'public'));
   app.setBaseViewsDir(join(__dirname, '..', 'views'));
@@ -50,6 +52,8 @@ async function bootstrap() {
   );
   const configService = app.get(ConfigService);
   const port = configService.get('PORT');
+  const logger = new Logger('Bootstrap');
+  logger.log(`Application is running on port ${port}`);
   await app.listen(port);
 }
 bootstrap();

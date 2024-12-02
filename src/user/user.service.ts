@@ -11,6 +11,7 @@ import { UpdateCommunicationSettingsDto } from './dto/communication-settings.dto
 import axios from 'axios';
 import { ConfigService } from '@nestjs/config';
 import { subDays } from 'date-fns';
+import { UserWithBalance } from 'src/webhook/webhook.controller';
 
 @Injectable()
 export class UserService {
@@ -149,12 +150,27 @@ export class UserService {
     });
   }
 
-  async updateUserBalance(userId: number, amount: number) {
+  async updateUserBalance(
+    userId: number,
+    amount: number,
+  ): Promise<UserWithBalance> {
     console.log('userId: ', userId, 'amount: ', amount);
-    await this.databaseService.prisma.user.update({
+    const updatedUser = await this.databaseService.prisma.user.update({
       where: { id: userId },
-      data: { balance: { update: { balance: { increment: amount } } } },
+      data: {
+        balance: {
+          upsert: {
+            create: { balance: amount },
+            update: { balance: { increment: amount } },
+          },
+        },
+      },
+      include: {
+        balance: true,
+      },
     });
+
+    return updatedUser;
   }
 
   async getBalanceByPhoneNumber(phone: string): Promise<number> {
