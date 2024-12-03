@@ -38,7 +38,7 @@ async function bootstrap() {
   app.use(
     rawBodyMiddleware({
       limit: '20mb',
-      rawBodyUrls: ['/webhook/stripe'],
+      rawBodyUrls: ['/webhook/stripe', '/webhook/coinbase'],
     }),
   );
   app.enableCors();

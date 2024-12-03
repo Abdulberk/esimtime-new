@@ -8,8 +8,11 @@ import {
 import { StripeController } from './stripe.controller';
 import { JwtModule } from '@nestjs/jwt';
 import { NotificationModule } from 'src/notification/notification.module';
+import { CoinbaseModule } from './coinbase/coinbase.module';
 
-@Module({})
+@Module({
+  imports: [CoinbaseModule],
+})
 export class StripeModule extends ConfigurableModuleClass {
   static forRootAsync(): DynamicModule {
     return {

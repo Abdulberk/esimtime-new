@@ -5,4 +5,5 @@ export enum EmailTemplates {
   RESET_PASSWORD = 'reset-password',
   WELCOME = 'welcome',
   PAYMENT_SUCCESS = 'payment-success',
+  PAYMENT_FAILED = 'payment-failed',
 }
