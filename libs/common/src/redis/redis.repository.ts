@@ -86,13 +86,25 @@ export class RedisRepository implements OnModuleDestroy {
     });
   }
 
-  async zincrby(key: string, increment: number, member: string): Promise<void> {
-    await this.redisClient.zincrby(key, increment, member);
+  async zincrby(key: string, increment: number, member: string): Promise<number> {
+    try {
+      const result = await this.redisClient.zincrby(key, increment, member);
+      return typeof result === 'string' ? parseFloat(result) : result;
+    } catch (error) {
+      console.error('Error in zincrby:', error);
+      throw error;
+    }
   }
 
   async zrevrange(key: string, start: number, stop: number): Promise<string[]> {
-    return await this.redisClient.zrevrange(key, start, stop);
+    try {
+      return await this.redisClient.zrevrange(key, start, stop);
+    } catch (error) {
+      console.error('Error in zrevrange:', error);
+      throw error;
+    }
   }
+
 
   async unsubscribe(channel: string): Promise<void> {
     await this.redisClient.unsubscribe(channel);

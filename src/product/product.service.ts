@@ -602,25 +602,39 @@ export class ProductService {
         await this.redisService.getTopQueriedPlans(limit);
 
       if (!topQueriedProductIds || topQueriedProductIds.length === 0) {
-        throw new Error('No product IDs found in Redis');
+        return this.databaseService.prisma.productTemplate.findMany({
+          where: { inShowCase: true },
+          take: limit,
+          orderBy: { price: 'asc' },
+        });
       }
 
-      const productIds = topQueriedProductIds.map((id) => Number(id));
+      const productIds = topQueriedProductIds.map((id) => parseInt(id, 10));
 
-      const topProducts =
+      const products =
         await this.databaseService.prisma.productTemplate.findMany({
-          where: { id: { in: productIds } },
+          where: {
+            id: { in: productIds },
+          },
         });
 
-      if (topProducts.length === 0) {
-        throw new Error(
-          'No products found in the database for the provided IDs',
-        );
+      if (products.length === 0) {
+        return this.databaseService.prisma.productTemplate.findMany({
+          where: { inShowCase: true },
+          take: limit,
+          orderBy: { price: 'asc' },
+        });
       }
 
-      return topProducts;
+      const productsMap = new Map(products.map((p) => [p.id, p]));
+
+      return productIds
+        .map((id) => productsMap.get(id))
+        .filter(
+          (product): product is (typeof products)[0] => product !== undefined,
+        );
     } catch (error) {
-      console.error('Error fetching popular products:', error.message);
+      this.logger.error('Error fetching popular products:', error);
       throw new InternalServerErrorException(
         'Failed to fetch popular products',
       );

@@ -6,6 +6,7 @@ import { RedisPrefixEnum } from './enums/redis-prefix.enum';
 const OTP_EXPIRATION_TIME = 300;
 @Injectable()
 export class RedisService {
+  private readonly PLAN_QUERY_COUNTS_KEY = 'plan-query-counts';
   constructor(
     @Inject(RedisRepository) private readonly redisRepository: RedisRepository,
   ) {}
@@ -63,16 +64,30 @@ export class RedisService {
   }
 
   async incrementPlanQueryCount(planId: string): Promise<void> {
-    const redisKey = 'plan-query-counts';
-
-    await this.redisRepository.zincrby(redisKey, 1, planId);
+    try {
+      await this.redisRepository.zincrby(
+        this.PLAN_QUERY_COUNTS_KEY, 
+        1,
+        planId
+      );
+    } catch (error) {
+      console.error('Error incrementing plan query count:', error);
+    }
   }
 
   async getTopQueriedPlans(limit: number = 6): Promise<string[]> {
-    const redisKey = 'plan-query-counts';
-
-    return await this.redisRepository.zrevrange(redisKey, 0, limit - 1);
+    try {
+      return await this.redisRepository.zrevrange(
+        this.PLAN_QUERY_COUNTS_KEY, 
+        0,
+        limit - 1
+      );
+    } catch (error) {
+      console.error('Error getting top queried plans:', error);
+      return [];
+    }
   }
+
 
   async setSession(
     telegramUserId: number,
