@@ -132,84 +132,111 @@ export class OrderService {
     const errors = [];
 
     try {
-      const user = await this.databaseService.prisma.user.findUnique({
-        where: { id: userId },
-        include: { balance: true },
-      });
+   
+      const CHUNK_SIZE = 5; 
+      const CONCURRENT_CHUNKS = 2; 
 
-      const totalAmount = items.reduce(
-        (sum, item) => sum + item.price * item.quantity,
-        0,
-      );
+      await this.databaseService.prisma.$transaction(
+        async (tx) => {
+          const user = await tx.user.findUnique({
+            where: { id: userId },
+            include: { balance: true },
+          });
 
-      if (!user?.balance || user.balance.balance < totalAmount) {
-        throw new BadRequestException(
-          `Insufficient balance. Required: ${totalAmount}`,
-        );
-      }
+          const totalAmount = items.reduce(
+            (sum, item) => sum + item.price * item.quantity,
+            0,
+          );
 
-      const customerMayaId = await this.getCustomerMayaId(userId);
-
-      const purchasePromises = items.flatMap((item) =>
-        Array(item.quantity)
-          .fill(null)
-          .map((_, index) =>
-            this.plansService
-              .purchasePlan(
-                userId,
-                item.productId,
-                true,
-                {
-                  tag: `${item.name}${item.quantity > 1 ? ` #${index + 1}` : ''}`,
-                  region: item.region,
-                  customer_id: customerMayaId,
-                },
-                undefined,
-                undefined,
-                false,
-              )
-              .catch((error) => ({
-                error,
-                item,
-                index,
-              })),
-          ),
-      );
-
-      const CHUNK_SIZE = 3;
-      const chunks = [];
-      for (let i = 0; i < purchasePromises.length; i += CHUNK_SIZE) {
-        chunks.push(purchasePromises.slice(i, i + CHUNK_SIZE));
-      }
-
-      for (const chunk of chunks) {
-        const chunkResults = await Promise.all(chunk);
-
-        for (const result of chunkResults) {
-          if ('error' in result) {
-            this.logger.error(
-              `Failed to process order for product ${result.item.productId}: ${result.error.message}`,
+          if (!user?.balance || user.balance.balance < totalAmount) {
+            throw new BadRequestException(
+              `Insufficient balance. Required: ${totalAmount}`,
             );
-            errors.push({
-              productId: result.item.productId,
-              name: result.item.name,
-              error: result.error.message,
-            });
-          } else {
-            results.push(result);
           }
-        }
 
-        if (chunks.length > 1) {
-          await new Promise((resolve) => setTimeout(resolve, 500));
-        }
-      }
+          const customerMayaId = await this.getCustomerMayaId(userId);
+
+        
+          const purchasePromises = items.flatMap((item) =>
+            Array.from({ length: item.quantity }, (_, index) => ({
+              userId,
+              productId: item.productId,
+              tag: `${item.name}${item.quantity > 1 ? ` #${index + 1}` : ''}`,
+              region: item.region,
+              customerMayaId,
+            })),
+          );
+
+        
+          const chunks = [];
+          for (let i = 0; i < purchasePromises.length; i += CHUNK_SIZE) {
+            chunks.push(purchasePromises.slice(i, i + CHUNK_SIZE));
+          }
+
+        
+          for (let i = 0; i < chunks.length; i += CONCURRENT_CHUNKS) {
+            const currentChunks = chunks.slice(i, i + CONCURRENT_CHUNKS);
+
+            await Promise.all(
+              currentChunks.map(async (chunk) => {
+                const chunkResults = await Promise.all(
+                  chunk.map(async (purchase) => {
+                    try {
+                      return await this.plansService.purchasePlan(
+                        purchase.userId,
+                        purchase.productId,
+                        true,
+                        {
+                          tag: purchase.tag,
+                          region: purchase.region,
+                          customer_id: purchase.customerMayaId,
+                        },
+                        undefined,
+                        undefined,
+                        false,
+                      );
+                    } catch (error) {
+                      return {
+                        error,
+                        item: { productId: purchase.productId },
+                      };
+                    }
+                  }),
+                );
+
+                for (const result of chunkResults) {
+                  if ('error' in result) {
+                    this.logger.error(
+                      `Failed to process order for product ${result.item.productId}: ${result.error.message}`,
+                    );
+                    errors.push({
+                      productId: result.item.productId,
+                      error: result.error.message,
+                    });
+                  } else {
+                    results.push(result);
+                  }
+                }
+              }),
+            );
+
+        
+            if (i + CONCURRENT_CHUNKS < chunks.length) {
+              await new Promise((resolve) => setTimeout(resolve, 300));
+            }
+          }
+        },
+        {
+          timeout: 60000, 
+          maxWait: 15000,
+        },
+      );
 
       return {
         success: errors.length === 0,
         results,
         errors: errors.length > 0 ? errors : undefined,
-        totalAmount,
+        totalAmount: results.reduce((sum, r) => sum + r.order.amount, 0),
         processedItems: results.length,
       };
     } catch (error) {
@@ -217,7 +244,6 @@ export class OrderService {
         `Bulk order creation failed for user ${userId}: ${error.message}`,
         error.stack,
       );
-
       throw new InternalServerErrorException(
         'Failed to complete bulk order. Some items may have been processed.',
       );
