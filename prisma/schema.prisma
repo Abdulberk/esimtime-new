@@ -1,5 +1,3 @@
-
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -7,59 +5,45 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
-  
-  
-  
 }
 
 model User {
-  id        Int       @id @default(autoincrement())
-  name      String
-  email     String    @unique
-  phone     String ?
-  password  String
-  role      Role      @default(USER)
-  esims     Esim[]
-  plans     Plan[]
-  balance   AccountBalance?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
- customer  Customer ?
-  tickets         Ticket[]         @relation("UserCreatedTickets")
-  ticketComments TicketComment[]
-  isEmailVerified Boolean @default(false)
-  otpSecret String ?
-  communicationSettings CommunicationSettings ?
-  orders Order[]
-  invoices Invoice[]
-  cryptoPayments CryptoPayment[]
-
+  id                    Int                    @id @default(autoincrement())
+  name                  String
+  email                 String                 @unique
+  phone                 String?
+  password              String
+  role                  Role                   @default(USER)
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  isEmailVerified       Boolean                @default(false)
+  otpSecret             String?
+  balance               AccountBalance?
+  communicationSettings CommunicationSettings?
+  cryptoPayments        CryptoPayment[]
+  customer              Customer?
+  esims                 Esim[]
+  invoices              Invoice[]
+  orders                Order[]
+  plans                 Plan[]
+  tickets               Ticket[]               @relation("UserCreatedTickets")
+  ticketComments        TicketComment[]
 
   @@index([email])
   @@index([name])
   @@index([phone])
-  
-
-}
-
-enum CryptoPaymentStatus {
-  PENDING
-  COMPLETED
-  FAILED
-  DELAYED
-  RESOLVED
 }
 
 model CryptoPayment {
-  id        Int               @id @default(autoincrement())
+  id        Int                 @id @default(autoincrement())
   userId    Int
-  user      User             @relation(fields: [userId], references: [id])
-  chargeId  String           @unique
+  chargeId  String              @unique
   amount    Float
   status    CryptoPaymentStatus
   metadata  Json?
-  createdAt DateTime         @default(now())
-  updatedAt DateTime         @updatedAt
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+  user      User                @relation(fields: [userId], references: [id])
 
   @@index([userId])
   @@index([status])
@@ -67,57 +51,53 @@ model CryptoPayment {
 }
 
 model Invoice {
-  id        Int       @id @default(autoincrement())
-  userId    Int
-  user      User     @relation(fields: [userId], references: [id])
-   invoiceDate   DateTime
-  dueDate       DateTime
-   totalAmount   Float
-  currency      String
-  paymentMethod String?
+  id               Int           @id @default(autoincrement())
+  userId           Int
+  invoiceDate      DateTime
+  dueDate          DateTime
+  totalAmount      Float
+  currency         String
+  paymentMethod    String?
   paymentReference String?
-   createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
-  items         InvoiceItem[]
-
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  user             User          @relation(fields: [userId], references: [id])
+  items            InvoiceItem[]
 
   @@index([invoiceDate])
   @@index([totalAmount])
   @@index([userId])
   @@index([dueDate])
-
-  
-
 }
 
 model InvoiceItem {
-  id          Int       @id @default(autoincrement())
+  id          Int      @id @default(autoincrement())
   invoiceId   Int
-  invoice     Invoice   @relation(fields: [invoiceId], references: [id])
   description String
   startDate   DateTime
   quantity    Int
   rate        Float
   total       Float
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id])
 }
-  model Customer {
-  id        Int       @id @default(autoincrement())
-  mayaId       String?   @unique
-  firstName    String?
-  lastName     String?
-  email        String?
-  country      String?
-  phoneMobile  String?
-   orgName      String?
-  orgUrl       String?
-  tag          String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-     userId       Int       @unique
-  user         User      @relation(fields: [userId], references: [id])
- esims        Esim[]
-  plans        Plan[]
 
+model Customer {
+  id          Int      @id @default(autoincrement())
+  mayaId      String?  @unique
+  firstName   String?
+  lastName    String?
+  email       String?
+  country     String?
+  phoneMobile String?
+  orgName     String?
+  orgUrl      String?
+  tag         String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  userId      Int      @unique
+  user        User     @relation(fields: [userId], references: [id])
+  esims       Esim[]
+  plans       Plan[]
 
   @@index([mayaId])
   @@index([firstName])
@@ -125,202 +105,159 @@ model InvoiceItem {
   @@index([email])
   @@index([country])
   @@index([phoneMobile])
-
-
 }
 
-
-enum EsimNetworkStatus {
-  ENABLED
-  DISABLED
-}
 model Esim {
-  id        Int       @id @default(autoincrement())
-  iccid     String    @unique
-  uid       String    @unique
-  tag       String ?
-  status    EsimState ?
-  serviceStatus  String ?
+  id             Int               @id @default(autoincrement())
+  iccid          String            @unique
+  uid            String            @unique
+  userId         Int
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  activationCode String?
+  apn            String?
+  autoApn        Int?
+  manualCode     String?
   networkStatus  EsimNetworkStatus @default(ENABLED)
-  activationCode  String ?
-  manualCode  String ?
-  smdpAddress  String ?
-  autoApn  Int ?
-  apn      String ?
-  customer      Customer  @relation(fields: [customerId], references: [id])
-  customerId    Int 
-  userId    Int
-  user      User     @relation(fields: [userId], references: [id])
-  plan      Plan?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  region    String ?
-  dateAssigned  String ?
+  region         String?
+  serviceStatus  String?
+  smdpAddress    String?
+  tag            String?
+  status         EsimState?
+  dateAssigned   String?
+  customerId     Int
+  customer       Customer          @relation(fields: [customerId], references: [id])
+  user           User              @relation(fields: [userId], references: [id])
+  plan           Plan?
 
-   @@index([iccid])
-   @@index([uid])
-   @@index([tag])
-   @@index([status])
-   @@index([serviceStatus])
-   @@index([networkStatus])
-   @@index([activationCode])
-   @@index([manualCode])
-   @@index([userId])
+  @@index([iccid])
+  @@index([uid])
+  @@index([tag])
+  @@index([status])
+  @@index([serviceStatus])
+  @@index([networkStatus])
+  @@index([activationCode])
+  @@index([manualCode])
+  @@index([userId])
 }
 
 model Order {
-  id             Int              @id @default(autoincrement())
-  userId         Int
-  user           User             @relation(fields: [userId], references: [id])
-  productId      Int
-  product        ProductTemplate  @relation(fields: [productId], references: [id])
-  amount         Float
-  currency       String           @default("USD")
-  status         OrderStatus      @default(PENDING)
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
-
+  id        Int             @id @default(autoincrement())
+  userId    Int
+  productId Int
+  amount    Float
+  currency  String          @default("USD")
+  status    OrderStatus     @default(PENDING)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  product   ProductTemplate @relation(fields: [productId], references: [id])
+  user      User            @relation(fields: [userId], references: [id])
 
   @@index([userId])
   @@index([productId])
   @@index([status])
 }
 
-enum OrderStatus {
-  PENDING
-  COMPLETED
-  FAILED
-}
-
 model Plan {
-  id            String    @id @default(cuid())
-  userId        Int
-  mayaId        String    @unique
-  user          User      @relation(fields: [userId], references: [id])
-  customerId    Int
-  customer      Customer  @relation(fields: [customerId], references: [id])
-  esimId        Int       @unique
-  esim          Esim      @relation(fields: [esimId], references: [id]) 
-  planTypeId    String    
-  planType      PlanType  @relation(fields: [planTypeId], references: [id])
-  status        PlanStatus
-  autoRecharge        Boolean @default(false) 
-   startTime           DateTime?   
-  endTime             DateTime?
-  dateActivated       DateTime?
-  networkStatus       String?
-  dataQuotaBytes      BigInt?
-  dataBytesRemaining  BigInt?
-  dataBytesUsedPercent  Float?
-  countriesEnabled    String[]
-  price               Float ?
-
-
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-
-
+  id                   String     @id @default(cuid())
+  userId               Int
+  esimId               Int        @unique
+  planTypeId           String
+  status               PlanStatus
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
+  customerId           Int
+  mayaId               String     @unique
+  countriesEnabled     String[]
+  dataBytesRemaining   BigInt?
+  dataQuotaBytes       BigInt?
+  dateActivated        DateTime?
+  endTime              DateTime?
+  networkStatus        String?
+  startTime            DateTime?
+  autoRecharge         Boolean    @default(false)
+  dataBytesUsedPercent Float?
+  price                Float?
+  customer             Customer   @relation(fields: [customerId], references: [id])
+  esim                 Esim       @relation(fields: [esimId], references: [id])
+  planType             PlanType   @relation(fields: [planTypeId], references: [id])
+  user                 User       @relation(fields: [userId], references: [id])
 
   @@index([mayaId])
   @@index([userId])
   @@index([customerId])
-
   @@index([esimId])
   @@index([planTypeId])
   @@index([status])
-
 }
 
 model CommunicationSettings {
-  id                      Int      @id @default(autoincrement())
-  userId                  Int      @unique
-  notifyOn70Percent       Boolean  @default(false)
-  notifyOn50Percent       Boolean  @default(false)
-  notifyOn25Percent       Boolean  @default(false)
-  notifyViaEmail          Boolean  @default(false)
-  notifyViaSms            Boolean  @default(false)
-  user                    User     @relation(fields: [userId], references: [id])
+  id                Int     @id @default(autoincrement())
+  userId            Int     @unique
+  notifyOn70Percent Boolean @default(false)
+  notifyOn50Percent Boolean @default(false)
+  notifyOn25Percent Boolean @default(false)
+  notifyViaEmail    Boolean @default(false)
+  notifyViaSms      Boolean @default(false)
+  user              User    @relation(fields: [userId], references: [id])
 
   @@index([userId])
-
-
 }
 
-
 model Ticket {
-
-  id        Int       @id @default(autoincrement())
-  title     String
-  content   String
-  status    TicketStatus @default(OPEN)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  priority   TicketPriority @default(LOW)
-  closedAt   DateTime ?
-  userId      Int
-  user        User      @relation("UserCreatedTickets", fields: [userId], references: [id])
-  ticketComments  TicketComment[]
-
-
+  id             Int             @id @default(autoincrement())
+  title          String
+  content        String
+  status         TicketStatus    @default(OPEN)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  priority       TicketPriority  @default(LOW)
+  closedAt       DateTime?
+  userId         Int
+  user           User            @relation("UserCreatedTickets", fields: [userId], references: [id])
+  ticketComments TicketComment[]
 
   @@index([status])
   @@index([priority])
   @@index([userId])
   @@index([title])
   @@index([content])
-
-
 }
 
 model TicketComment {
-  id        Int       @id @default(autoincrement())
+  id        Int      @id @default(autoincrement())
   comment   String
-  createdAt DateTime  @default(now())
+  createdAt DateTime @default(now())
   ticketId  Int
-  ticket    Ticket    @relation(fields: [ticketId], references: [id])
   userId    Int
-  user      User      @relation(fields: [userId], references: [id])
-  
+  ticket    Ticket   @relation(fields: [ticketId], references: [id])
+  user      User     @relation(fields: [userId], references: [id])
 
   @@index([ticketId])
   @@index([userId])
 }
 
-
-
-enum TicketPriority {
-  LOW
-  MEDIUM
-  HIGH
-}
-
-enum TicketStatus {
-  OPEN
-  CLOSED
-  IN_PROGRESS
-}
-
 model ProductTemplate {
-  id              Int       @id @default(autoincrement())
-  templateName    String
-  templateGroup   TemplateGroup
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-  region          String
-  validCountry    String[]
-  trafficPolicyId Int
+  id                Int           @id @default(autoincrement())
+  templateName      String
+  templateGroup     TemplateGroup
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  region            String
+  validCountry      String[]
+  trafficPolicyId   Int
   trafficPolicyName String
-  maxDataAllowance Int
-  validityDays    Int
-  slug            String   @unique
-  description     String?
-  primaryImageUrl String?
-  mayaProductId   String?
-  price           Float
-  planTypeId      String?   @unique 
-  inShowCase      Boolean   @default(true)
-  planType        PlanType? @relation(fields: [planTypeId], references: [id])
-  orders          Order[]
+  maxDataAllowance  Int
+  validityDays      Int
+  price             Float
+  planTypeId        String?       @unique
+  inShowCase        Boolean       @default(true)
+  description       String?
+  primaryImageUrl   String?
+  slug              String        @unique
+  mayaProductId     String?
+  orders            Order[]
+  planType          PlanType?     @relation(fields: [planTypeId], references: [id])
 
   @@index([templateName])
   @@index([templateGroup])
@@ -335,65 +272,87 @@ model ProductTemplate {
   @@index([inShowCase])
 }
 
-
-enum TemplateGroup {
-  LOCAL
-  WORLDWIDE
-  REGIONAL
-}
-
-
 model PlanType {
-  id            String     @id @default(cuid())
-  name          String
-   uid         String ?    @unique
-  dataQuotaMb   Int
-  validityDays  Int
-  countries     String[]
-  policyId      Int
-  policyName    String ?
-  plans         Plan[]
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
-    productTemplates ProductTemplate[]
-
-
+  id               String           @id @default(cuid())
+  name             String
+  dataQuotaMb      Int
+  validityDays     Int
+  countries        String[]
+  policyId         Int
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  policyName       String?
+  uid              String?          @unique
+  plans            Plan[]
+  productTemplates ProductTemplate?
 
   @@index([name])
   @@index([dataQuotaMb])
   @@index([validityDays])
   @@index([countries])
   @@index([policyId])
-
 }
 
 model MayaProduct {
-  id               String   @id @default(uuid())
-  region           String?  
-  country_iso2     String?  
-  country_iso3     String?  
-  country_name     String? 
-  data_gb          Int
-  unlimited_data   Boolean
-  duration_days    Int
-  price            String
-  plan_type        String  
-  countries_enabled String[] 
-
+  id                String   @id @default(uuid())
+  region            String?
+  country_iso2      String?
+  country_iso3      String?
+  country_name      String?
+  data_gb           Int
+  unlimited_data    Boolean
+  duration_days     Int
+  price             String
+  plan_type         String
+  countries_enabled String[]
 }
 
-
-
 model AccountBalance {
-  id        Int       @id @default(autoincrement())
-  userId    Int       @unique
-  user      User      @relation(fields: [userId], references: [id])
-  balance   Float     @default(0.0)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  id        Int      @id @default(autoincrement())
+  userId    Int      @unique
+  balance   Float    @default(0.0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id])
 
   @@index([userId])
+}
 
+enum CryptoPaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  DELAYED
+  RESOLVED
+}
+
+enum EsimNetworkStatus {
+  ENABLED
+  DISABLED
+}
+
+enum OrderStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum TicketStatus {
+  OPEN
+  CLOSED
+  IN_PROGRESS
+}
+
+enum TemplateGroup {
+  LOCAL
+  WORLDWIDE
+  REGIONAL
 }
 
 enum Role {
