@@ -51,6 +51,97 @@ export class PlansService {
     private readonly invoiceService: InvoiceService,
   ) {}
 
+  private async generateAndSendInvoice(
+    order: any,
+    user: any,
+    productTemplate: any,
+  ) {
+    try {
+      const invoiceItems = [
+        {
+          description: productTemplate.templateName,
+          startDate: new Date().toISOString(),
+          quantity: 1,
+          rate: productTemplate.price,
+          total: productTemplate.price,
+        },
+      ];
+
+      const createInvoiceDto: CreateInvoiceDto = {
+        userId: user.id,
+        invoiceDate: new Date().toISOString(),
+        dueDate: new Date(
+          new Date().setDate(new Date().getDate() + 7),
+        ).toISOString(),
+        totalAmount: productTemplate.price,
+        currency: 'USD',
+        customerInfo: {
+          name: user.name,
+          address: 'User Address',
+          taxId: 'Tax ID',
+        },
+        items: invoiceItems,
+      };
+
+      const [invoice, invoiceUrl] = await Promise.all([
+        this.invoiceService.createInvoice(createInvoiceDto, order.id),
+        this.invoiceService.generateInvoice(createInvoiceDto),
+      ]);
+
+      return { invoice, invoiceUrl };
+    } catch (error) {
+      this.logger.error('Invoice generation failed:', error);
+      throw error;
+    }
+  }
+
+  private async sendConfirmationEmailAsync(
+    userId: number,
+    qrCodeDataURL: string,
+    smdpAddress?: string,
+    apn?: string,
+    planStartDate?: string,
+    userName?: string,
+    planName?: string,
+    activationCode?: string,
+  ) {
+    try {
+      const user = await this.databaseService.prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true },
+      });
+
+      if (!user?.email) {
+        throw new Error('User email not found');
+      }
+
+      const s3QrCodeUrl = await this.uploadQRCodeToS3(
+        qrCodeDataURL,
+        `qrcodes/${userId}/qrcode.png`,
+      );
+
+      return this.notificationService.sendNotification({
+        recipient: user.email,
+        message: 'Plan purchase completed. Please scan the QR code.',
+        subject: 'Plan Purchase Confirmation and QR Code',
+        type: NotificationType.EMAIL,
+        context: {
+          qrCode: s3QrCodeUrl,
+          activationCode,
+          smdpAddress,
+          apn,
+          planStartDate,
+          userName,
+          planName,
+        },
+        template: 'plan-purchase-confirmation',
+      });
+    } catch (error) {
+      this.logger.error('Email confirmation failed:', error);
+      throw error;
+    }
+  }
+
   private async uploadQRCodeToS3(
     qrCodeDataURL: string,
     key: string,
@@ -87,21 +178,30 @@ export class PlansService {
     start_time?: string,
     autoRecharge: boolean = false,
   ) {
-    const productTemplateWithPlanType =
-      await this.getProductWithPlanType(productId);
-    const productTemplate = productTemplateWithPlanType;
-    const planTypeData = productTemplateWithPlanType.planType;
-
-    await this.validateInput(
-      userId,
-      productTemplate.price,
-      createEsim,
-      existingEsimIccid,
-      esimDetails,
-    );
-
     return await this.databaseService.prisma.$transaction(
       async (prisma) => {
+        const productTemplateWithPlanType =
+          await this.getProductWithPlanType(productId);
+        const productTemplate = productTemplateWithPlanType;
+        const planTypeData = productTemplateWithPlanType.planType;
+
+        const [user] = await Promise.all([
+          prisma.user.findUnique({
+            where: { id: userId },
+            include: { balance: true },
+          }),
+
+          esimDetails.customer_id
+            ? this.validateCustomer(esimDetails.customer_id)
+            : Promise.resolve(),
+        ]);
+
+        if (!user?.balance || user.balance.balance < productTemplate.price) {
+          throw new BadRequestException(
+            `Insufficient balance. Required: ${productTemplate.price}`,
+          );
+        }
+
         const order = await prisma.order.create({
           data: {
             userId: userId,
@@ -112,7 +212,6 @@ export class PlansService {
           },
         });
 
-        console.log('Order created:', order.id);
         try {
           const esim = await this.handleEsimCreationOrUpdate(
             createEsim,
@@ -166,60 +265,25 @@ export class PlansService {
             data: { status: OrderStatus.COMPLETED },
           });
 
-          const activationCode = esim?.activationCode;
-          const smdpAddress = esim?.smdpAddress;
-          const apn = esim?.apn;
-          const planStartDate = planResult?.startTime;
-          const userName = updatedUser?.name || '';
-          const planName = productTemplate.templateName || '';
-
-          const qrCodeDataURL =
-            await this.qrcodeService.generateQRCode(activationCode);
-          await this.sendConfirmationEmail(
-            userId,
-            qrCodeDataURL,
-            smdpAddress,
-            apn,
-            planStartDate,
-            userName,
-            planName,
-            activationCode,
+          const qrCodeDataURL = await this.qrcodeService.generateQRCode(
+            esim?.activationCode,
           );
 
-          const user = await prisma.user.findUnique({
-            where: { id: userId },
-            select: { name: true, email: true },
+          Promise.all([
+            this.generateAndSendInvoice(order, user, productTemplate),
+            this.sendConfirmationEmailAsync(
+              userId,
+              qrCodeDataURL,
+              esim?.smdpAddress,
+              esim?.apn,
+              planResult?.startTime,
+              user?.name,
+              productTemplate.templateName,
+              esim?.activationCode,
+            ),
+          ]).catch((error) => {
+            this.logger.error('Background tasks failed:', error);
           });
-
-          const invoiceItems = [
-            {
-              description: productTemplate.templateName,
-              startDate: new Date().toISOString(),
-              quantity: 1,
-              rate: productTemplate.price,
-              total: productTemplate.price,
-            },
-          ];
-
-          const createInvoiceDto: CreateInvoiceDto = {
-            userId,
-            invoiceDate: new Date().toISOString(),
-            dueDate: new Date(
-              new Date().setDate(new Date().getDate() + 7),
-            ).toISOString(),
-            totalAmount: productTemplate.price,
-            currency: 'USD',
-            customerInfo: {
-              name: user.name,
-              address: 'User Address',
-              taxId: 'Tax ID',
-            },
-            items: invoiceItems,
-          };
-          this.invoiceService.createInvoice(createInvoiceDto, order.id);
-
-          const invoiceUrl =
-            await this.invoiceService.generateInvoice(createInvoiceDto);
 
           return {
             order,
@@ -229,7 +293,6 @@ export class PlansService {
               dataBytesRemaining: planResult.dataBytesRemaining.toString(),
             },
             user: updatedUser,
-            invoiceUrl,
             message: 'Plan successfully purchased and eSIM created.',
           };
         } catch (error) {
@@ -251,13 +314,13 @@ export class PlansService {
           }
 
           throw new InternalServerErrorException(
-            'Plan satın alma işlemi sırasında bir hata oluştu.',
+            'An error occurred during plan purchase.',
           );
         }
       },
       {
-        timeout: 60000,
-        maxWait: 10000
+        timeout: 30000,
+        maxWait: 5000,
       },
     );
   }
@@ -476,7 +539,6 @@ export class PlansService {
     userId: number,
   ) {
     try {
-      
       let mappedRegion;
       try {
         mappedRegion = mapRegion(esimDetails.region);
@@ -508,7 +570,7 @@ export class PlansService {
       }
 
       const esimData: EsimResponse = esimResponse.data;
-      
+
       return this.databaseService.prisma.esim.create({
         data: {
           customer: { connect: { mayaId: esimData?.esim?.customer_id } },
