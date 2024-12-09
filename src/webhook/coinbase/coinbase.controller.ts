@@ -104,7 +104,6 @@ export class CoinbaseWebhookController {
             'Error processing notification:',
             notificationError,
           );
-       
         }
       }
 
@@ -122,7 +121,6 @@ export class CoinbaseWebhookController {
         signature,
       });
 
-    
       return response.status(500).send({
         received: true,
         error: 'Webhook processing failed',

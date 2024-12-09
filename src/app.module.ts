@@ -24,6 +24,7 @@ import { StatisticsModule } from './statistics/statistics.module';
 import { S3Module } from './s3/s3.module';
 import { OrderModule } from './order/order.module';
 import { InvoiceModule } from './invoice/invoice.module';
+import { CartModule } from './cart/cart.module';
 
 @Module({
   imports: [
@@ -50,6 +51,7 @@ import { InvoiceModule } from './invoice/invoice.module';
     S3Module,
     OrderModule,
     InvoiceModule,
+    CartModule,
   ],
   controllers: [AppController],
   providers: [AppService],

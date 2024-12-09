@@ -65,11 +65,7 @@ export class RedisService {
 
   async incrementPlanQueryCount(planId: string): Promise<void> {
     try {
-      await this.redisRepository.zincrby(
-        this.PLAN_QUERY_COUNTS_KEY, 
-        1,
-        planId
-      );
+      await this.redisRepository.zincrby(this.PLAN_QUERY_COUNTS_KEY, 1, planId);
     } catch (error) {
       console.error('Error incrementing plan query count:', error);
     }
@@ -78,16 +74,15 @@ export class RedisService {
   async getTopQueriedPlans(limit: number = 6): Promise<string[]> {
     try {
       return await this.redisRepository.zrevrange(
-        this.PLAN_QUERY_COUNTS_KEY, 
+        this.PLAN_QUERY_COUNTS_KEY,
         0,
-        limit - 1
+        limit - 1,
       );
     } catch (error) {
       console.error('Error getting top queried plans:', error);
       return [];
     }
   }
-
 
   async setSession(
     telegramUserId: number,

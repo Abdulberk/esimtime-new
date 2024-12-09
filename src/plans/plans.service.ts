@@ -27,11 +27,10 @@ import {
 } from 'src/notification/dto/notification-payload.dto';
 import { NotificationService } from 'src/notification/notification.service';
 import { QRCodeService } from 'src/qrcode/qrcode.service';
-import { SafeString } from 'handlebars';
 import { S3Service } from 'src/s3/s3.service';
 import { InvoiceService } from 'src/invoice/invoice.service';
 import { CreateInvoiceDto } from 'src/invoice/dto/create-invoice.dto';
-
+import { mapRegion } from 'utils/region-mapper';
 interface CreateEsim {
   iccid: string;
   uid: string;
@@ -258,6 +257,7 @@ export class PlansService {
       },
       {
         timeout: 60000,
+        maxWait: 10000
       },
     );
   }
@@ -476,10 +476,19 @@ export class PlansService {
     userId: number,
   ) {
     try {
+      
+      let mappedRegion;
+      try {
+        mappedRegion = mapRegion(esimDetails.region);
+      } catch (error) {
+        this.logger.error(`Region mapping failed: ${error.message}`);
+        throw new BadRequestException(`Invalid region: ${esimDetails.region}`);
+      }
+
       const esimResponse = await axios.post(
         'https://api.maya.net/connectivity/v1/esim',
         {
-          region: esimDetails.region,
+          region: mappedRegion,
           tag: esimDetails.tag,
           customer_id: esimDetails.customer_id,
         },
@@ -499,6 +508,7 @@ export class PlansService {
       }
 
       const esimData: EsimResponse = esimResponse.data;
+      
       return this.databaseService.prisma.esim.create({
         data: {
           customer: { connect: { mayaId: esimData?.esim?.customer_id } },
@@ -515,26 +525,18 @@ export class PlansService {
           autoApn: esimData?.esim?.auto_apn,
           smdpAddress: esimData?.esim?.smdp_address,
           dateAssigned: esimData?.esim?.date_assigned,
-          region: esimData?.esim_region,
+          region: esimDetails.region,
         },
       });
     } catch (error) {
       if (axios.isAxiosError(error)) {
-        this.logger.error(
-          'Axios error in createEsim:',
-          error.response?.data || error.message,
-        );
+        this.logger.error('Axios error in createEsim:', error.response?.data);
         throw new HttpException(
-          `eSIM oluşturulamadı: ${error.response?.data || error.message}`,
-          HttpStatus.BAD_REQUEST,
-        );
-      } else {
-        this.logger.error('Unexpected error in createEsim:', error.message);
-        throw new HttpException(
-          `eSIM oluşturulamadı: ${error.message}`,
+          `eSIM oluşturulamadı: ${JSON.stringify(error.response?.data)}`,
           HttpStatus.BAD_REQUEST,
         );
       }
+      throw error;
     }
   }
 

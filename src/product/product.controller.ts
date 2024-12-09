@@ -44,10 +44,10 @@ export class ProductController {
   @Get('popular')
   async getMostPopularProducts(@Query('limit') limit?: string) {
     const parsedLimit = limit ? parseInt(limit, 10) : 6;
-    
- 
+
     const validLimit = isNaN(parsedLimit) ? 6 : parsedLimit;
-    const products = await this.productService.getMostPopularProducts(validLimit);
+    const products =
+      await this.productService.getMostPopularProducts(validLimit);
     return products;
   }
 

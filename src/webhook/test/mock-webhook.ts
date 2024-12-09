@@ -1,8 +1,9 @@
 import axios from 'axios';
 import crypto from 'crypto';
 
-const WEBHOOK_SECRET = 'e237652b-3b02-462e-a7af-d4398a87b6f4'; 
-const WEBHOOK_URL = 'https://2be6-31-155-149-255.ngrok-free.app/webhook/coinbase';
+const WEBHOOK_SECRET = 'e237652b-3b02-462e-a7af-d4398a87b6f4';
+const WEBHOOK_URL =
+  'https://2be6-31-155-149-255.ngrok-free.app/webhook/coinbase';
 
 const createWebhookSignature = (payload: string) => {
   return crypto
@@ -24,7 +25,7 @@ const sendMockWebhook = async (chargeId: string, type: string) => {
       created_at: new Date().toISOString(),
       expires_at: new Date(Date.now() + 3600000).toISOString(),
       metadata: {
-        userId: '5', 
+        userId: '5',
         amount: '50',
         type: 'crypto_top_up',
       },
@@ -67,10 +68,8 @@ const sendMockWebhook = async (chargeId: string, type: string) => {
   }
 };
 
-
 const testWebhook = async () => {
-  const chargeId = '3f4917bd-7075-4073-bf66-06895d9a75d1'; 
-
+  const chargeId = '3f4917bd-7075-4073-bf66-06895d9a75d1';
 
   await sendMockWebhook(chargeId, 'charge:created');
   await new Promise((resolve) => setTimeout(resolve, 1000));

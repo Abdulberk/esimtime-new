@@ -86,7 +86,11 @@ export class RedisRepository implements OnModuleDestroy {
     });
   }
 
-  async zincrby(key: string, increment: number, member: string): Promise<number> {
+  async zincrby(
+    key: string,
+    increment: number,
+    member: string,
+  ): Promise<number> {
     try {
       const result = await this.redisClient.zincrby(key, increment, member);
       return typeof result === 'string' ? parseFloat(result) : result;
@@ -104,7 +108,6 @@ export class RedisRepository implements OnModuleDestroy {
       throw error;
     }
   }
-
 
   async unsubscribe(channel: string): Promise<void> {
     await this.redisClient.unsubscribe(channel);
