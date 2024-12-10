@@ -6,7 +6,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { OrderModule } from 'src/order/order.module';
 
 @Module({
-  imports: [RedisModule, JwtModule.register({}),OrderModule],
+  imports: [RedisModule, JwtModule.register({}), OrderModule],
   controllers: [CartController],
   providers: [CartService],
 })

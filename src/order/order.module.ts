@@ -6,7 +6,7 @@ import { PlansModule } from 'src/plans/plans.module';
 import { CustomerModule } from 'src/customer/customer.module';
 
 @Module({
-  imports: [PlansModule,CustomerModule],
+  imports: [PlansModule, CustomerModule],
   controllers: [OrderController],
   providers: [OrderService, JwtService],
   exports: [OrderService],

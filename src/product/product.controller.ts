@@ -51,6 +51,11 @@ export class ProductController {
     return products;
   }
 
+  @Get(':id/variants')
+  async getProductWithVariants(@Param('id') id: string) {
+    return await this.productService.getProductWithVariants(Number(id));
+  }
+
   @Patch('toggle-showcase')
   @UseGuards(JwtAuthGuard, RoleGuard)
   @Roles(Role.ADMIN)

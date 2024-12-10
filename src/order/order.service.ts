@@ -132,9 +132,8 @@ export class OrderService {
     const errors = [];
 
     try {
-   
-      const CHUNK_SIZE = 5; 
-      const CONCURRENT_CHUNKS = 2; 
+      const CHUNK_SIZE = 5;
+      const CONCURRENT_CHUNKS = 2;
 
       await this.databaseService.prisma.$transaction(
         async (tx) => {
@@ -156,7 +155,6 @@ export class OrderService {
 
           const customerMayaId = await this.getCustomerMayaId(userId);
 
-        
           const purchasePromises = items.flatMap((item) =>
             Array.from({ length: item.quantity }, (_, index) => ({
               userId,
@@ -167,13 +165,11 @@ export class OrderService {
             })),
           );
 
-        
           const chunks = [];
           for (let i = 0; i < purchasePromises.length; i += CHUNK_SIZE) {
             chunks.push(purchasePromises.slice(i, i + CHUNK_SIZE));
           }
 
-        
           for (let i = 0; i < chunks.length; i += CONCURRENT_CHUNKS) {
             const currentChunks = chunks.slice(i, i + CONCURRENT_CHUNKS);
 
@@ -220,14 +216,13 @@ export class OrderService {
               }),
             );
 
-        
             if (i + CONCURRENT_CHUNKS < chunks.length) {
               await new Promise((resolve) => setTimeout(resolve, 300));
             }
           }
         },
         {
-          timeout: 60000, 
+          timeout: 60000,
           maxWait: 15000,
         },
       );

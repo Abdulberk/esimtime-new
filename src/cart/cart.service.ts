@@ -163,7 +163,7 @@ export class CartService {
           price: item.price,
           region: item.region,
         })),
-        userId: userId, 
+        userId: userId,
       });
 
       await this.clearCart(userId);

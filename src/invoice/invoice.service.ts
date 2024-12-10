@@ -5,6 +5,7 @@ import { S3Service } from 'src/s3/s3.service';
 import { v4 as uuidv4 } from 'uuid';
 import { CreateInvoiceDto } from './dto/create-invoice.dto';
 import { DatabaseService } from 'src/database/database.service';
+import { OrderResult, UserInvoiceData } from 'src/order/types/order.types';
 
 @Injectable()
 export class InvoiceService {
@@ -12,6 +13,47 @@ export class InvoiceService {
     private readonly s3Service: S3Service,
     private readonly databaseService: DatabaseService,
   ) {}
+
+  async generateBulkInvoice(
+    orders: OrderResult[],
+    user: UserInvoiceData,
+  ): Promise<string> {
+    const invoiceId = uuidv4();
+
+    const invoiceItems = orders.map((order) => ({
+      description: order.plan.planType.name,
+      startDate: new Date().toISOString(),
+      quantity: 1,
+      rate: order.order.amount,
+      total: order.order.amount,
+    }));
+
+    const totalAmount = orders.reduce(
+      (sum, order) => sum + order.order.amount,
+      0,
+    );
+
+    const createInvoiceDto: CreateInvoiceDto = {
+      userId: user.id,
+      invoiceDate: new Date().toISOString(),
+      dueDate: new Date(
+        new Date().setDate(new Date().getDate() + 7),
+      ).toISOString(),
+      totalAmount,
+      currency: 'USD',
+      customerInfo: {
+        name: user.name,
+        address: 'User Address',
+        taxId: 'Tax ID',
+      },
+      items: invoiceItems,
+    };
+
+    const invoiceUrl = await this.generateInvoice(createInvoiceDto);
+    await this.createInvoice(createInvoiceDto, Number(invoiceId));
+
+    return invoiceUrl;
+  }
 
   async generateInvoice(createInvoiceDto: CreateInvoiceDto): Promise<string> {
     const invoiceId = uuidv4();

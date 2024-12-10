@@ -11,7 +11,7 @@ import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from 'src/database/database.service';
 import { CreateProductTemplateDTO } from './dto/create-product.dto';
 import axios from 'axios';
-import { Prisma, TemplateGroup } from '@prisma/client';
+import { Prisma, ProductTemplate, TemplateGroup } from '@prisma/client';
 import { TemplateType } from './interfaces/filter-products.interface';
 import { FilterProductDTO } from './dto/filter-products.dto';
 import { RedisService } from '@app/common/redis/redis.service';
@@ -667,5 +667,68 @@ export class ProductService {
       .sort((a, b) => a.name.localeCompare(b.name));
 
     return countryDetails;
+  }
+
+
+  async getProductWithVariants(id: number) {
+    const product =
+      await this.databaseService.prisma.productTemplate.findUnique({
+        where: { id },
+      });
+
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+
+  
+    const variants = await this.databaseService.prisma.productTemplate.findMany(
+      {
+        where: {
+          AND: [
+            {
+              validCountry: {
+                equals: product.validCountry, 
+              },
+            },
+            { templateGroup: product.templateGroup },
+            { region: product.region },
+            { inShowCase: true },
+          ],
+        },
+        orderBy: [{ maxDataAllowance: 'asc' }, { validityDays: 'asc' }],
+      },
+    );
+
+    const groupedVariants = this.groupVariants(variants);
+
+    return {
+      product,
+      variants: groupedVariants,
+    };
+  }
+
+  private groupVariants(variants: ProductTemplate[]) {
+    const gbGroups = variants.reduce(
+      (acc, variant) => {
+        const gb = variant.maxDataAllowance / 1000;
+        if (!acc[gb]) {
+          acc[gb] = {
+            gb,
+            options: [],
+          };
+        }
+        acc[gb].options.push({
+          ...variant,
+          gbAmount: gb,
+        });
+        return acc;
+      },
+      {} as Record<
+        number,
+        { gb: number; options: (ProductTemplate & { gbAmount: number })[] }
+      >,
+    );
+
+    return Object.values(gbGroups).sort((a, b) => a.gb - b.gb);
   }
 }
