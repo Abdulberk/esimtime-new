@@ -9,5 +9,6 @@ import { OrderModule } from 'src/order/order.module';
   imports: [RedisModule, JwtModule.register({}), OrderModule],
   controllers: [CartController],
   providers: [CartService],
+  exports: [CartService],
 })
 export class CartModule {}

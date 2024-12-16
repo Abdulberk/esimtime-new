@@ -4,4 +4,7 @@ export enum RedisPrefixEnum {
   COUNTRIES = 'COUNTRIES',
   PRODUCTS = 'PRODUCTS',
   CART = 'CART',
+  CHECKOUT_SESSION = 'checkout:session',
+  CHECKOUT_TOKEN = 'checkout:token',
+  CHECKOUT_RESULT = 'checkout:result',
 }

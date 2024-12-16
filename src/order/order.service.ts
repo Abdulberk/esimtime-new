@@ -34,7 +34,16 @@ export class OrderService {
           skip,
           take: limit,
           include: {
-            product: true,
+            product: {
+              include: {
+                planType: true,
+              },
+            },
+            user: {
+              include: {
+                balance: true,
+              },
+            },
           },
           orderBy: {
             createdAt: 'desc',

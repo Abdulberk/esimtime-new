@@ -669,7 +669,6 @@ export class ProductService {
     return countryDetails;
   }
 
-
   async getProductWithVariants(id: number) {
     const product =
       await this.databaseService.prisma.productTemplate.findUnique({
@@ -680,14 +679,13 @@ export class ProductService {
       throw new NotFoundException('Product not found');
     }
 
-  
     const variants = await this.databaseService.prisma.productTemplate.findMany(
       {
         where: {
           AND: [
             {
               validCountry: {
-                equals: product.validCountry, 
+                equals: product.validCountry,
               },
             },
             { templateGroup: product.templateGroup },

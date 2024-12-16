@@ -18,7 +18,7 @@ export class CartService {
     private readonly orderService: OrderService,
   ) {}
 
-  private getCartKey(userId: number): string {
+  getCartKey(userId: number): string {
     return `user:${userId}:cart`;
   }
 

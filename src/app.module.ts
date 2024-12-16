@@ -25,6 +25,7 @@ import { S3Module } from './s3/s3.module';
 import { OrderModule } from './order/order.module';
 import { InvoiceModule } from './invoice/invoice.module';
 import { CartModule } from './cart/cart.module';
+import { CheckoutModule } from './checkout/checkout.module';
 
 @Module({
   imports: [
@@ -52,6 +53,7 @@ import { CartModule } from './cart/cart.module';
     OrderModule,
     InvoiceModule,
     CartModule,
+    CheckoutModule,
   ],
   controllers: [AppController],
   providers: [AppService],
