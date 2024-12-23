@@ -44,6 +44,30 @@ export class StripeController {
     return await this.stripeService.getAllTransactions();
   }
 
+  @Get('verify-session')
+  async verifySession(
+    @Query('session_id') sessionId: string,
+    @Query('user_id') userId: string,
+  ) {
+    try {
+      const session = await this.stripeService.verifySession(
+        sessionId,
+        parseInt(userId, 10),
+      );
+
+      return {
+        success: true,
+        amount: session.amount_total / 100,
+        userId: userId,
+        message: 'Payment completed successfully',
+      };
+    } catch (error) {
+      throw new BadRequestException(
+        error.message || 'Payment verification failed',
+      );
+    }
+  }
+
   @UseGuards(JwtAuthGuard, RoleGuard)
   @Roles(Role.USER)
   @Get('user-transactions')
