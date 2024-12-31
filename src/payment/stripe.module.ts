@@ -24,7 +24,7 @@ export class StripeModule extends ConfigurableModuleClass {
           useFactory: async (configService: ConfigService) => ({
             apiKey: configService.get<string>('STRIPE_SECRET_KEY'),
             options: {
-              apiVersion: '2024-06-20',
+              apiVersion: '2024-12-18.acacia',
             },
           }),
           inject: [ConfigService],

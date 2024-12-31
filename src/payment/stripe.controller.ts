@@ -26,8 +26,8 @@ export class StripeController {
     @Body('amount') amount: number,
     @CurrentUser() userId: number,
   ) {
-    if (amount < 5 || amount > 10000) {
-      throw new BadRequestException('Amount must be between 5 and 10000');
+    if (amount < 0.5 || amount > 10000) {
+      throw new BadRequestException('Amount must be between 0.5 and 10000');
     }
 
     const session = await this.stripeService.createCheckoutSession(

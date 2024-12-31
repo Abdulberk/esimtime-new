@@ -124,7 +124,7 @@ export class StripeService {
       line_items: [
         {
           price_data: {
-            currency: 'try',
+            currency: 'usd',
             product_data: {
               name: 'Account Balance Top-up',
             },
