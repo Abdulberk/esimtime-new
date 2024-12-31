@@ -7,4 +7,5 @@ export enum RedisPrefixEnum {
   CHECKOUT_SESSION = 'checkout:session',
   CHECKOUT_TOKEN = 'checkout:token',
   CHECKOUT_RESULT = 'checkout:result',
+  POLICY = 'POLICY',
 }

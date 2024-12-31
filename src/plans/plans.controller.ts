@@ -6,6 +6,10 @@ import {
   Req,
   Get,
   Put,
+  BadRequestException,
+  HttpException,
+  InternalServerErrorException,
+  NotFoundException,
 } from '@nestjs/common';
 import { PlansService } from './plans.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
@@ -48,7 +52,16 @@ export class PlansController {
       );
       return result;
     } catch (error) {
-      return { message: error.message };
+    
+      if (
+        error instanceof BadRequestException ||
+        error instanceof NotFoundException ||
+        error instanceof HttpException
+      ) {
+        throw error;
+      }
+
+      throw new InternalServerErrorException(error.message);
     }
   }
 

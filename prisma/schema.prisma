@@ -28,6 +28,8 @@ model User {
   plans                 Plan[]
   tickets               Ticket[]               @relation("UserCreatedTickets")
   ticketComments        TicketComment[]
+   createdPolicies Policy[] @relation("PolicyCreatedBy")
+  updatedPolicies Policy[] @relation("PolicyUpdatedBy")
 
   @@index([email])
   @@index([name])
@@ -376,4 +378,32 @@ enum PlanStatus {
   INACTIVE
   EXPIRED
   SCHEDULED
+}
+
+model Policy {
+  id          String      @id @default(cuid())
+  type        PolicyType
+  version     String
+  contentEn   String      @db.Text
+  contentTr   String      @db.Text
+  titleEn     String
+  titleTr     String
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  createdBy   Int?
+  updatedBy   Int?
+  user        User?       @relation("PolicyCreatedBy", fields: [createdBy], references: [id])
+  updater     User?       @relation("PolicyUpdatedBy", fields: [updatedBy], references: [id])
+
+  @@index([type, isActive])
+  @@index([createdAt])
+  @@index([updatedAt])
+}
+
+enum PolicyType {
+  TERMS
+  PRIVACY
+  COOKIE
+  REFUND
 }

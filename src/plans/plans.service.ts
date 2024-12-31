@@ -198,7 +198,7 @@ export class PlansService {
 
         if (!user?.balance || user.balance.balance < productTemplate.price) {
           throw new BadRequestException(
-            `Insufficient balance. Required: ${productTemplate.price}`,
+            `Insufficient balance. Please top up your account.`,
           );
         }
 

@@ -26,6 +26,7 @@ import { OrderModule } from './order/order.module';
 import { InvoiceModule } from './invoice/invoice.module';
 import { CartModule } from './cart/cart.module';
 import { CheckoutModule } from './checkout/checkout.module';
+import { PolicyModule } from './policy/policy.module';
 
 @Module({
   imports: [
@@ -54,6 +55,7 @@ import { CheckoutModule } from './checkout/checkout.module';
     InvoiceModule,
     CartModule,
     CheckoutModule,
+    PolicyModule,
   ],
   controllers: [AppController],
   providers: [AppService],
