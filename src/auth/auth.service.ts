@@ -109,7 +109,7 @@ export class AuthService {
       },
     );
 
-    const emailVerifyUrl = `${this.configService.get<string>('FRONTEND_URL')}/verify-email?token=${emailToken}`;
+    const emailVerifyUrl = `${this.configService.get<string>('FRONTEND_URL')}/dashboard/verify-email/${emailToken}`;
     return emailVerifyUrl;
   }
 
