@@ -158,7 +158,7 @@ export class OrderService {
 
           if (!user?.balance || user.balance.balance < totalAmount) {
             throw new BadRequestException(
-              `Insufficient balance. Required: ${totalAmount}`,
+              `Insufficient balance. Please top up your account.`,
             );
           }
 
@@ -248,6 +248,11 @@ export class OrderService {
         `Bulk order creation failed for user ${userId}: ${error.message}`,
         error.stack,
       );
+
+      if (error instanceof BadRequestException) {
+        throw error;
+      }
+
       throw new InternalServerErrorException(
         'Failed to complete bulk order. Some items may have been processed.',
       );
