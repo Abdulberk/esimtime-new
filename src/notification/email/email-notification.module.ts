@@ -16,9 +16,10 @@ import { HandlebarsAdapter } from '@nestjs-modules/mailer/dist/adapters/handleba
           transport: {
             host: configService.get<string>('SMTP_HOST'),
             secure: false,
+            port: configService.get<number>('SMTP_PORT'),
             auth: {
-              user: configService.get<string>('EMAIL_SENDER'),
-              pass: configService.get<string>('GMAIL_APP_PASSWORD'),
+              user: configService.get<string>('AWS_SES_SMTP_USERNAME'),
+              pass: configService.get<string>('AWS_SES_SMTP_PASSWORD'),
             },
           },
           defaults: {
