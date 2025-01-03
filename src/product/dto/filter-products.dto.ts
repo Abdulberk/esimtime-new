@@ -1,6 +1,8 @@
 import {
   IsEnum,
+  IsInt,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
   Validate,
@@ -23,6 +25,10 @@ export class FilterProductDTO {
   @IsOptional()
   @IsString()
   region?: string;
+
+  @IsOptional()
+  @IsInt()
+  quota?: number;
 
   @IsOptional()
   @IsString()

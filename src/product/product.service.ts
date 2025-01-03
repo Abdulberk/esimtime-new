@@ -309,7 +309,7 @@ export class ProductService {
   }
 
   async filterProducts(query: FilterProductDTO) {
-    const { type, country, region, validity } = query;
+    const { type, country, region, validity, quota } = query;
 
     try {
       const whereConditions: Prisma.ProductTemplateWhereInput = {
@@ -324,14 +324,12 @@ export class ProductService {
           throw new BadRequestException('Country is required for local type');
         }
         whereConditions.validCountry = {
-          equals: [country.toUpperCase()],
+          has: country.toUpperCase(),
         };
       }
 
       if (type === TemplateType.REGIONAL && region) {
-        whereConditions.region = {
-          equals: region.toLowerCase(),
-        };
+        whereConditions.region = region.toLowerCase();
       }
 
       if (validity) {
@@ -344,11 +342,18 @@ export class ProductService {
         whereConditions.validityDays = validityMap[validity];
       }
 
+      if (quota) {
+        whereConditions.maxDataAllowance = {
+          equals: quota,
+        };
+      }
+
       this.logger.log('Filter query:', {
         type,
         country,
         region: region?.toLowerCase(),
         validity,
+        quota,
         whereConditions,
       });
 
@@ -378,6 +383,7 @@ export class ProductService {
       throw new InternalServerErrorException('Failed to filter products');
     }
   }
+
   private getEnumValueFromString<T>(
     value: string,
     enumObject: T,
