@@ -15,6 +15,7 @@ import { PlansService } from './plans.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { PurchasePlanDTO } from './dto/purchase-plan.dto';
 import { RenewPlanDto } from './dto/renew-plan.dto';
+import { StripeService } from 'src/payment/stripe.service';
 
 export interface Request extends Express.Request {
   user: any;
@@ -22,7 +23,47 @@ export interface Request extends Express.Request {
 
 @Controller('plans')
 export class PlansController {
-  constructor(private readonly plansService: PlansService) {}
+  constructor(
+    private readonly plansService: PlansService,
+    private readonly stripeService: StripeService,
+  ) {}
+
+  @Post('test-payment')
+  @UseGuards(JwtAuthGuard)
+  async testPayment(@Req() req: Request) {
+    console.log('Test payment initiated for user:', req.user['sub']);
+
+    const purchaseData: PurchasePlanDTO = {
+      productId: 33287,
+      createEsim: true,
+      autoRecharge: true,
+      esimDetails: {
+        tag: 'test payment',
+        region: 'aw',
+        customer_id: 'N5ytzM0uAaq6',
+      },
+      paymentMethod: 'card',
+    };
+
+    try {
+      const session = await this.stripeService.createPlanCheckoutSession(
+        req.user['sub'],
+        purchaseData.productId,
+        purchaseData,
+      );
+
+      console.log('Checkout session created:', {
+        sessionId: session.id,
+        url: session.url,
+        metadata: session.metadata,
+      });
+
+      return session;
+    } catch (error) {
+      console.error('Error creating checkout session:', error);
+      throw error;
+    }
+  }
 
   @Post('purchase')
   @UseGuards(JwtAuthGuard)
@@ -30,6 +71,7 @@ export class PlansController {
     @Body() body: PurchasePlanDTO,
     @Req() req: Request,
   ): Promise<any> {
+    const userId = req.user.sub;
     const {
       productId,
       createEsim,
@@ -38,9 +80,16 @@ export class PlansController {
       start_time,
       autoRecharge,
     } = body;
-
-    const userId = req.user.sub;
-    try {
+    if (body.paymentMethod === 'card') {
+      // Kredi kartı ile ödeme için checkout session
+      const session = await this.stripeService.createPlanCheckoutSession(
+        userId,
+        body.productId,
+        body,
+      );
+      return session;
+    } else {
+      // Mevcut bakiye ile ödeme işlemi
       const result = await this.plansService.purchasePlan(
         userId,
         productId,
@@ -51,17 +100,6 @@ export class PlansController {
         autoRecharge,
       );
       return result;
-    } catch (error) {
-    
-      if (
-        error instanceof BadRequestException ||
-        error instanceof NotFoundException ||
-        error instanceof HttpException
-      ) {
-        throw error;
-      }
-
-      throw new InternalServerErrorException(error.message);
     }
   }
 

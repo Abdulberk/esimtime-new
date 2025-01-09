@@ -7,6 +7,7 @@ import { StripeModule } from '../payment/stripe.module';
 import { CoinbaseModule } from '../payment/coinbase/coinbase.module';
 import { NotificationModule } from '../notification/notification.module';
 import { LoggerModule } from '@app/common';
+import { PlansModule } from 'src/plans/plans.module';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { LoggerModule } from '@app/common';
     CoinbaseModule.forRootAsync(),
     NotificationModule,
     LoggerModule,
+    PlansModule
   ],
   controllers: [WebhookController, CoinbaseWebhookController],
 })

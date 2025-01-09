@@ -37,7 +37,7 @@ import { PolicyModule } from './policy/policy.module';
     DatabaseModule,
     PlansModule,
     WebhookModule,
-    StripeModule,
+    StripeModule.forRootAsync(),
     ProductModule,
     SchedulerModule,
     EsimModule,

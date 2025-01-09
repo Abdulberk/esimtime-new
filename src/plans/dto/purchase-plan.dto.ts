@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsDateString,
   IsBoolean,
+  IsEnum,
 } from 'class-validator';
 
 export class PurchasePlanDTO {
@@ -34,4 +35,8 @@ export class PurchasePlanDTO {
   @IsOptional()
   @IsBoolean()
   autoRecharge?: boolean;
+
+  @IsNotEmpty()
+  @IsEnum(['balance', 'card'])
+  paymentMethod: 'balance' | 'card';
 }

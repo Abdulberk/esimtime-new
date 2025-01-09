@@ -8,9 +8,16 @@ import { NotificationModule } from 'src/notification/notification.module';
 import { QrcodeModule } from 'src/qrcode/qrcode.module';
 import { S3Module } from 'src/s3/s3.module';
 import { InvoiceModule } from 'src/invoice/invoice.module';
+import { StripeModule } from 'src/payment/stripe.module';
 
 @Module({
-  imports: [NotificationModule, QrcodeModule, S3Module, InvoiceModule],
+  imports: [
+    NotificationModule,
+    QrcodeModule,
+    S3Module,
+    InvoiceModule,
+    StripeModule.forRootAsync(),
+  ],
   providers: [PlansService, DatabaseService, JwtService, SchedulerService],
   controllers: [PlansController],
   exports: [PlansService],

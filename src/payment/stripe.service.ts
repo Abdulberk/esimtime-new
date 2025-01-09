@@ -3,19 +3,24 @@ import {
   Inject,
   Injectable,
   InternalServerErrorException,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import Stripe from 'stripe';
 import { MODULE_OPTIONS_TOKEN } from './interfaces/stripe.module-definition';
 import { StripeModuleOptions } from './interfaces/stripe-options.interface';
 import { ConfigService } from '@nestjs/config';
+import { PurchasePlanDTO } from 'src/plans/dto/purchase-plan.dto';
+import { DatabaseService } from 'src/database/database.service';
 
 @Injectable()
 export class StripeService {
   public readonly stripe: Stripe;
+  
   constructor(
     @Inject(MODULE_OPTIONS_TOKEN) private options: StripeModuleOptions,
     private readonly configService: ConfigService,
+    private readonly databaseService: DatabaseService,
   ) {
     this.stripe = new Stripe(this.options.apiKey, this.options.options);
   }
@@ -144,6 +149,54 @@ export class StripeService {
     });
 
     return { session };
+  }
+
+  async createPlanCheckoutSession(
+    userId: number,
+    productId: number,
+    purchaseDetails: PurchasePlanDTO,
+  ): Promise<Stripe.Checkout.Session> {
+    const product =
+      await this.databaseService.prisma.productTemplate.findUnique({
+        where: { id: productId },
+      });
+
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+
+    const baseUrl = this.configService.get<string>('PAYMENT_SUCCESS_BASE_URL');
+
+    const session = await this.stripe.checkout.sessions.create({
+      payment_method_types: ['card'],
+      line_items: [
+        {
+          price_data: {
+            currency: 'usd',
+            product_data: {
+              name: product.templateName,
+            },
+            unit_amount: Math.round(product.price * 100),
+          },
+          quantity: 1,
+        },
+      ],
+      mode: 'payment',
+      success_url: `${baseUrl}/payment/plan-success?session_id={CHECKOUT_SESSION_ID}&user_id=${userId}`,
+      cancel_url: `${baseUrl}/payment/failure`,
+      metadata: {
+        userId: userId.toString(),
+        productId: productId.toString(),
+        type: 'plan_purchase',
+        createEsim: purchaseDetails.createEsim.toString(),
+        autoRecharge: purchaseDetails.autoRecharge?.toString(),
+        esimDetails: JSON.stringify(purchaseDetails.esimDetails),
+        existingEsimIccid: purchaseDetails.existingEsimIccid,
+        start_time: purchaseDetails.start_time,
+      },
+    });
+
+    return session;
   }
 
   constructEvent(payload: Buffer, sig: string, secret: string) {

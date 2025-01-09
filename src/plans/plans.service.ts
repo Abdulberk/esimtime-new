@@ -177,6 +177,7 @@ export class PlansService {
     existingEsimIccid?: string,
     start_time?: string,
     autoRecharge: boolean = false,
+    paymentMethod: 'card' | 'balance' = 'balance',
   ) {
     return await this.databaseService.prisma.$transaction(
       async (prisma) => {
@@ -185,7 +186,7 @@ export class PlansService {
         const productTemplate = productTemplateWithPlanType;
         const planTypeData = productTemplateWithPlanType.planType;
 
-        const [user] = await Promise.all([
+        let [currentUser] = await Promise.all([
           prisma.user.findUnique({
             where: { id: userId },
             include: { balance: true },
@@ -196,10 +197,33 @@ export class PlansService {
             : Promise.resolve(),
         ]);
 
-        if (!user?.balance || user.balance.balance < productTemplate.price) {
-          throw new BadRequestException(
-            `Insufficient balance. Please top up your account.`,
-          );
+        if (paymentMethod === 'balance') {
+          if (
+            !currentUser?.balance ||
+            currentUser.balance.balance < productTemplate.price
+          ) {
+            throw new BadRequestException(
+              `Insufficient balance. Please top up your account.`,
+            );
+          }
+
+          await prisma.user.update({
+            where: { id: userId },
+            data: {
+              balance: {
+                update: {
+                  balance: {
+                    decrement: productTemplate.price,
+                  },
+                },
+              },
+            },
+          });
+
+          currentUser = await prisma.user.findUnique({
+            where: { id: userId },
+            include: { balance: true },
+          });
         }
 
         const order = await prisma.order.create({
@@ -246,20 +270,6 @@ export class PlansService {
             );
           }
 
-          const updatedUser = await prisma.user.update({
-            where: { id: userId },
-            data: {
-              balance: {
-                update: {
-                  balance: {
-                    decrement: productTemplate.price,
-                  },
-                },
-              },
-            },
-            select: { balance: true, name: true },
-          });
-
           await prisma.order.update({
             where: { id: order.id },
             data: { status: OrderStatus.COMPLETED },
@@ -270,14 +280,14 @@ export class PlansService {
           );
 
           Promise.all([
-            this.generateAndSendInvoice(order, user, productTemplate),
+            this.generateAndSendInvoice(order, currentUser, productTemplate),
             this.sendConfirmationEmailAsync(
               userId,
               qrCodeDataURL,
               esim?.smdpAddress,
               esim?.apn,
               planResult?.startTime,
-              user?.name,
+              currentUser?.name,
               productTemplate.templateName,
               esim?.activationCode,
             ),
@@ -292,7 +302,7 @@ export class PlansService {
               dataQuotaBytes: planResult.dataQuotaBytes.toString(),
               dataBytesRemaining: planResult.dataBytesRemaining.toString(),
             },
-            user: updatedUser,
+            user: currentUser,
             message: 'Plan successfully purchased and eSIM created.',
           };
         } catch (error) {

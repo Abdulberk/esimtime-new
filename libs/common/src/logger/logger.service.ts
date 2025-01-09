@@ -29,8 +29,8 @@ export class LoggerService implements NestLoggerService {
     this.logger.error(`${message} - Trace: ${trace}`);
   }
 
-  warn(message: string) {
-    this.logger.warn(message);
+  warn(message: string, type?: string) {
+    this.logger.warn(`${message} - Type: ${type}`);
   }
 
   debug(message: string, trace?: any) {
