@@ -39,7 +39,9 @@ export class WebhookController {
       );
 
       const sig = request.headers['stripe-signature'];
-      const endpointSecret = this.configService.get<string>('STRIPE_WEBHOOK_SECRET')
+      const endpointSecret = this.configService.get<string>(
+        'STRIPE_WEBHOOK_SECRET',
+      );
 
       console.log('Environment:', process.env.NODE_ENV);
       console.log('Using endpoint secret:', endpointSecret);

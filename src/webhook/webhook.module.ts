@@ -16,7 +16,7 @@ import { PlansModule } from 'src/plans/plans.module';
     CoinbaseModule.forRootAsync(),
     NotificationModule,
     LoggerModule,
-    PlansModule
+    PlansModule,
   ],
   controllers: [WebhookController, CoinbaseWebhookController],
 })

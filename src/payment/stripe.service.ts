@@ -16,7 +16,7 @@ import { DatabaseService } from 'src/database/database.service';
 @Injectable()
 export class StripeService {
   public readonly stripe: Stripe;
-  
+
   constructor(
     @Inject(MODULE_OPTIONS_TOKEN) private options: StripeModuleOptions,
     private readonly configService: ConfigService,

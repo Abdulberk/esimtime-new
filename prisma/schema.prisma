@@ -21,6 +21,7 @@ model User {
   balance               AccountBalance?
   communicationSettings CommunicationSettings?
   cryptoPayments        CryptoPayment[]
+   cryptoWallets        CryptoWallet[]
   customer              Customer?
   esims                 Esim[]
   invoices              Invoice[]
@@ -34,6 +35,38 @@ model User {
   @@index([email])
   @@index([name])
   @@index([phone])
+}
+
+
+model CryptoTransaction {
+  id            Int                @id @default(autoincrement())
+  walletId      Int
+  txHash        String?
+  amount        Float
+  currency      String
+  status        CryptoPaymentStatus
+  confirmations Int                @default(0)
+  description   String?
+  metadata      Json?
+  expiresAt     DateTime
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  wallet        CryptoWallet       @relation(fields: [walletId], references: [id])
+}
+
+model CryptoWallet {
+  id        Int       @id @default(autoincrement())
+  address   String    @unique
+  currency  String
+  userId    Int
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  user      User      @relation(fields: [userId], references: [id])
+  transactions CryptoTransaction[]
+
+  @@index([userId])
+  @@index([currency])
+  @@index([address])
 }
 
 model CryptoPayment {

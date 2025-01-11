@@ -33,4 +33,3 @@ export class PolicyController {
   private readonly logger = new Logger(PolicyController.name);
   constructor(private readonly policyService: PolicyService) {}
 }
-
