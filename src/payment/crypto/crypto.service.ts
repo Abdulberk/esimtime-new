@@ -247,7 +247,7 @@ export class CryptoPaymentService {
           createdAt: 'desc',
         },
       });
-      console.log(transactions);
+    console.log(transactions);
 
     const filteredTransactions = transactions.map((tx) => ({
       id: tx.id,

@@ -8,6 +8,8 @@ import { SmsNotificationStrategy } from './strategies/sms-notification.strategy'
 import { PushNotificationStrategy } from './strategies/push-notification.strategy';
 import { NotificationStrategy } from './interfaces/notification-strategy.interface';
 import { DatabaseService } from 'src/database/database.service';
+import { EmailTemplates } from './email/enums/templates.enum';
+import { SendActivationDetailsDto } from './dto/send-activation-details.dto';
 
 @Injectable()
 export class NotificationService {
@@ -87,5 +89,25 @@ export class NotificationService {
       throw new Error('Invalid notification type');
     }
     await strategy.sendNotification(payload);
+  }
+
+  async sendActivationDetails(dto: SendActivationDetailsDto): Promise<void> {
+    const templateData = {
+      activationCode: dto.activationCode,
+      smdpAddress: dto.smdpAddress,
+      androidGuideUrl: `${process.env.FRONTEND_URL}/user-manuals/en/android/installation-guide-android-en.pdf`,
+      iosGuideUrl: `${process.env.FRONTEND_URL}/user-manuals/en/ios/installation-guide-ios-en.pdf`,
+      supportUrl: `${process.env.FRONTEND_URL}/support`,
+      year: new Date().getFullYear(),
+    };
+
+    await this.sendNotification({
+      recipient: dto.email,
+      subject: 'Your eSIM Activation Details',
+      type: NotificationType.EMAIL,
+      template: EmailTemplates.ACTIVATION_DETAILS,
+      context: templateData,
+      message: 'Your eSIM activation details',
+    });
   }
 }

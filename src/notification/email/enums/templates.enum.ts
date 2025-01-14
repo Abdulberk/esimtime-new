@@ -7,4 +7,5 @@ export enum EmailTemplates {
   PAYMENT_SUCCESS = 'payment-success',
   PAYMENT_FAILED = 'payment-failed',
   PLAN_PURCHASE_SUCCESS = 'plan-purchase-success',
+  ACTIVATION_DETAILS = 'activation-details',
 }
