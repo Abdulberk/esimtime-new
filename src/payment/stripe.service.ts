@@ -12,6 +12,7 @@ import { StripeModuleOptions } from './interfaces/stripe-options.interface';
 import { ConfigService } from '@nestjs/config';
 import { PurchasePlanDTO } from 'src/plans/dto/purchase-plan.dto';
 import { DatabaseService } from 'src/database/database.service';
+import { CartItem } from 'src/cart/types/cart';
 
 @Injectable()
 export class StripeService {
@@ -225,5 +226,40 @@ export class StripeService {
     } catch (error) {
       throw new InternalServerErrorException('Failed to fetch transactions');
     }
+  }
+
+  async createBulkCheckoutSession(
+    userId: number,
+    items: CartItem[],
+    checkoutSessionId: string,
+  ): Promise<Stripe.Checkout.Session> {
+    const baseUrl = this.configService.get<string>('PAYMENT_SUCCESS_BASE_URL');
+  
+    const lineItems = items.map(item => ({
+      price_data: {
+        currency: 'usd',
+        product_data: {
+          name: item.name,
+          description: `Region: ${item.region}`,
+        },
+        unit_amount: Math.round(item.price * 100),
+      },
+      quantity: item.quantity,
+    }));
+  
+    const session = await this.stripe.checkout.sessions.create({
+      payment_method_types: ['card'],
+      line_items: lineItems,
+      mode: 'payment',
+      success_url: `${baseUrl}/payment/checkout-success?session_id={CHECKOUT_SESSION_ID}&user_id=${userId}&checkout_session_id=${checkoutSessionId}`,
+      cancel_url: `${baseUrl}/payment/failure`,
+      metadata: {
+        userId: userId.toString(),
+        type: 'bulk_purchase',
+        checkoutSessionId,
+      },
+    });
+  
+    return session;
   }
 }

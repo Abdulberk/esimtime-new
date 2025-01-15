@@ -1,12 +1,19 @@
 // src/order/dto/create-bulk-order.dto.ts
+import { OrderStatus, PlanStatus } from '@prisma/client';
 import {
   IsNumber,
   IsArray,
   ValidateNested,
   IsString,
   IsOptional,
+  IsEnum,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+
+export enum PaymentMethod {
+  CARD = 'card',
+  BALANCE = 'balance',
+}
 
 export class BulkOrderItemDto {
   @IsNumber()
@@ -34,4 +41,8 @@ export class CreateBulkOrderDto {
 
   @IsNumber()
   userId: number;
+
+  @IsEnum(PaymentMethod)
+  @IsOptional()
+  paymentMethod?: PaymentMethod = PaymentMethod.BALANCE;
 }

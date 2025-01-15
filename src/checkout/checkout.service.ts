@@ -12,6 +12,7 @@ import { CheckoutResponse } from './interface/checkout-response.interface';
 import { Logger } from '@nestjs/common';
 import { OrderResult } from 'src/order/types/order.types';
 import { DatabaseService } from 'src/database/database.service';
+import { PaymentMethod } from 'src/order/dto/create-bulk-order.dto';
 
 @Injectable()
 export class CheckoutService {
@@ -35,6 +36,7 @@ export class CheckoutService {
   async processCheckout(
     userId: number,
     sessionId: string,
+    paymentMethod: PaymentMethod = PaymentMethod.BALANCE,
   ): Promise<CheckoutResponse> {
     const session = await this.validateSession(sessionId);
     if (!session) {
@@ -46,6 +48,10 @@ export class CheckoutService {
 
       const cart = await this.cartService.getCart(userId);
 
+    if (!cart.items.length) {
+      throw new BadRequestException('Cart is empty');
+    }
+
       const orderResult = await this.orderService.createBulkOrder({
         items: cart.items.map((item) => ({
           productId: item.productId,
@@ -54,7 +60,8 @@ export class CheckoutService {
           price: item.price,
           region: item.region,
         })),
-        userId: userId,
+        userId,
+        paymentMethod,
       });
 
       if (orderResult.results.length > 0) {
@@ -64,10 +71,47 @@ export class CheckoutService {
 
         await this.cartService.clearCart(userId);
         await this.updateSessionStatus(sessionId, CheckoutStatus.COMPLETED);
+        const userData = await this.getUserData(userId);
+        // OrderResult'ı CheckoutResponse formatına dönüştür
+        const formattedOrders = orderResult.results.map((result) => ({
+          order: {
+            id: result.order.id,
+            userId: result.order.userId,
+            productId: result.order.productId,
+            amount: result.order.amount,
+            currency: result.order.currency,
+            status: result.order.status,
+            createdAt: result.order.createdAt,
+            updatedAt: result.order.updatedAt,
+          },
+          plan: {
+            id: result.plan.id,
+            userId: userId,
+            mayaId: result.plan.mayaId,
+            customerId: result.plan.customerId,
+            esimId: result.plan.esimId,
+            planTypeId: result.plan.planTypeId,
+            status: result.plan.status,
+            autoRecharge: false,
+            startTime: result.plan.startTime,
+            endTime: result.plan.endTime || null,
+            dateActivated: null,
+            networkStatus: 'PENDING',
+            dataQuotaBytes: result.plan.dataQuotaBytes.toString(),
+            dataBytesRemaining: result.plan.dataBytesRemaining.toString(),
+            dataBytesUsedPercent: null,
+            countriesEnabled: result.plan.countriesEnabled,
+            price: result.plan.price,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+          user: userData,
+          message: 'Order processed successfully',
+        }));
 
-        const checkoutResponse = {
+        const checkoutResponse: CheckoutResponse = {
           success: true,
-          orders: orderResult.results,
+          orders: formattedOrders,
           totalAmount: orderResult.totalAmount,
           processedItems: orderResult.processedItems,
           successToken,
@@ -94,6 +138,34 @@ export class CheckoutService {
         error.message || 'Failed to process checkout',
       );
     }
+  }
+
+  private async getUserData(userId: number) {
+    const user = await this.databaseService.prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        balance: true,
+      },
+    });
+
+    return {
+      balance: user?.balance
+        ? {
+            id: user.balance.id,
+            userId: user.balance.userId,
+            balance: user.balance.balance,
+            createdAt: user.balance.createdAt,
+            updatedAt: user.balance.updatedAt,
+          }
+        : {
+            id: 0,
+            userId,
+            balance: 0,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+      name: user?.name || '',
+    };
   }
 
   async createSuccessToken(orderId: number): Promise<string> {

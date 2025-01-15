@@ -10,6 +10,7 @@ import { Order } from '@prisma/client';
 import { PlansService } from 'src/plans/plans.service';
 import { CreateBulkOrderDto } from './dto/create-bulk-order.dto';
 import { CustomerService } from 'src/customer/customer.service';
+import { BulkOrderResult } from './types/order.types';
 
 @Injectable()
 export class OrderService {
@@ -135,8 +136,10 @@ export class OrderService {
     }
   }
 
-  async createBulkOrder(createBulkOrderDto: CreateBulkOrderDto) {
-    const { items, userId } = createBulkOrderDto;
+  async createBulkOrder(
+    createBulkOrderDto: CreateBulkOrderDto,
+  ): Promise<BulkOrderResult> {
+    const { items, userId, paymentMethod = 'balance' } = createBulkOrderDto;
     const results = [];
     const errors = [];
 
@@ -146,20 +149,22 @@ export class OrderService {
 
       await this.databaseService.prisma.$transaction(
         async (tx) => {
-          const user = await tx.user.findUnique({
-            where: { id: userId },
-            include: { balance: true },
-          });
+          if (paymentMethod === 'balance') {
+            const user = await tx.user.findUnique({
+              where: { id: userId },
+              include: { balance: true },
+            });
 
-          const totalAmount = items.reduce(
-            (sum, item) => sum + item.price * item.quantity,
-            0,
-          );
-
-          if (!user?.balance || user.balance.balance < totalAmount) {
-            throw new BadRequestException(
-              `Insufficient balance. Please top up your account.`,
+            const totalAmount = items.reduce(
+              (sum, item) => sum + item.price * item.quantity,
+              0,
             );
+
+            if (!user?.balance || user.balance.balance < totalAmount) {
+              throw new BadRequestException(
+                'Insufficient balance. Please top up your account.',
+              );
+            }
           }
 
           const customerMayaId = await this.getCustomerMayaId(userId);
@@ -199,6 +204,7 @@ export class OrderService {
                         undefined,
                         undefined,
                         false,
+                        paymentMethod,
                       );
                     } catch (error) {
                       return {

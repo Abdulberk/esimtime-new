@@ -1,4 +1,5 @@
 import { OrderStatus, PlanStatus } from '@prisma/client';
+import { BulkOrderItemDto } from '../dto/create-bulk-order.dto';
 
 export interface OrderResult {
   order: {
@@ -49,6 +50,25 @@ export interface OrderResult {
       policyName: string;
     };
   };
+}
+
+export interface BulkOrderResult {
+  success: boolean;
+  results: OrderResult[];
+  errors?: Array<{
+    productId: number;
+    error: string;
+  }>;
+  totalAmount: number;
+  processedItems: number;
+  invoiceUrl?: string;
+}
+
+export interface CartItem extends BulkOrderItemDto {
+  id?: number;
+  cartId?: string;
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 
 export interface InvoiceItem {

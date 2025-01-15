@@ -2,6 +2,7 @@ import { Controller, Post, RawBodyRequest, Req, Res } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
+import { ModuleRef } from '@nestjs/core';
 import { StripeService } from 'src/payment/stripe.service';
 import { UserService } from '../user/user.service';
 import { NotificationService } from 'src/notification/notification.service';
@@ -10,6 +11,8 @@ import { EmailTemplates } from 'src/notification/email/enums/templates.enum';
 import { Prisma } from '@prisma/client';
 import { LoggerService } from '@app/common';
 import { PlansService } from 'src/plans/plans.service';
+import { CheckoutService } from 'src/checkout/checkout.service';
+import { PaymentMethod } from 'src/order/dto/create-bulk-order.dto';
 
 export type UserWithBalance = Prisma.UserGetPayload<{
   include: { balance: true };
@@ -24,6 +27,7 @@ export class WebhookController {
     private readonly notificationService: NotificationService,
     private readonly logger: LoggerService,
     private readonly plansService: PlansService,
+    private readonly checkoutService: CheckoutService,
   ) {}
 
   @Post('stripe')
@@ -80,16 +84,27 @@ export class WebhookController {
         });
 
         try {
-          if (session.metadata.type === 'top_up') {
-            console.log('Processing top-up payment');
-            await this.handleTopUp(session);
-            console.log('Top-up completed successfully');
-          } else if (session.metadata.type === 'plan_purchase') {
-            console.log('Processing plan purchase');
-            await this.handlePlanPurchase(session);
-            console.log('Plan purchase completed successfully');
-          } else {
-            console.warn('Unknown payment type:', session.metadata.type);
+          switch (session.metadata.type) {
+            case 'top_up':
+              console.log('Processing top-up payment');
+              await this.handleTopUp(session);
+              console.log('Top-up completed successfully');
+              break;
+
+            case 'plan_purchase':
+              console.log('Processing plan purchase');
+              await this.handlePlanPurchase(session);
+              console.log('Plan purchase completed successfully');
+              break;
+
+            case 'bulk_purchase':
+              console.log('Processing bulk purchase');
+              await this.handleBulkPurchase(session);
+              console.log('Bulk purchase completed successfully');
+              break;
+
+            default:
+              console.warn('Unknown payment type:', session.metadata.type);
           }
 
           return response.json({ received: true });
@@ -100,7 +115,6 @@ export class WebhookController {
             sessionId: session.id,
             metadata: session.metadata,
           });
-          // Stripe'a başarılı yanıt dönüyoruz ki webhook'u tekrar denemesin
           return response.status(200).json({
             received: true,
             error: error.message,
@@ -209,7 +223,7 @@ export class WebhookController {
         existingEsimIccid,
         start_time,
         autoRecharge,
-        'card', // Kredi kartı ödemesi olduğunu belirtiyoruz
+        'card',
       );
 
       console.log('Plan purchase result:', result);
@@ -228,6 +242,47 @@ export class WebhookController {
       return result;
     } catch (error) {
       console.error('Plan purchase processing error:', {
+        error: error.message,
+        stack: error.stack,
+        sessionId: session.id,
+        metadata: session.metadata,
+      });
+      throw error;
+    }
+  }
+
+  private async handleBulkPurchase(session: Stripe.Checkout.Session) {
+    try {
+      console.log('Processing bulk purchase:', session.metadata);
+
+      const userId = parseInt(session.metadata.userId);
+      const checkoutSessionId = session.metadata.checkoutSessionId;
+    
+
+      const result = await this.checkoutService.processCheckout(
+        userId,
+        checkoutSessionId,
+        PaymentMethod.CARD,
+      );
+
+   
+
+      console.log('Bulk purchase result:', result);
+
+      const user = await this.userService.findById(userId);
+      if (user) {
+        await this.sendBulkPurchaseNotification(
+          user,
+          session.amount_total / 100,
+          session.id,
+          result,
+        );
+        console.log('Bulk purchase notification sent');
+      }
+
+      return result;
+    } catch (error) {
+      console.error('Bulk purchase processing error:', {
         error: error.message,
         stack: error.stack,
         sessionId: session.id,
@@ -300,6 +355,42 @@ export class WebhookController {
       this.logger.debug('Plan purchase notification sent successfully');
     } catch (error) {
       this.logger.error('Failed to send plan purchase notification:', {
+        error: error.message,
+        userId: user.id,
+        amount,
+      });
+      throw error;
+    }
+  }
+
+  private async sendBulkPurchaseNotification(
+    user: any,
+    amount: number,
+    transactionId: string,
+    purchaseResult: any,
+  ) {
+    try {
+      await this.notificationService.sendNotification({
+        recipient: user.email,
+        subject: 'Bulk Purchase Successful',
+        message: 'Your bulk purchase has been completed successfully',
+        type: NotificationType.EMAIL,
+        template: EmailTemplates.PLAN_PURCHASE_SUCCESS,
+        context: {
+          name: user.name,
+          amount,
+          transactionId,
+          date: new Date().toLocaleString('tr-TR'),
+          paymentMethod: 'Credit Card',
+          purchaseDetails: purchaseResult,
+          logoUrl: this.configService.get('APP_LOGO_URL'),
+          supportUrl: this.configService.get('SUPPORT_URL'),
+          year: new Date().getFullYear(),
+        },
+      });
+      this.logger.debug('Bulk purchase notification sent successfully');
+    } catch (error) {
+      this.logger.error('Failed to send bulk purchase notification:', {
         error: error.message,
         userId: user.id,
         amount,

@@ -8,6 +8,7 @@ import { CoinbaseModule } from '../payment/coinbase/coinbase.module';
 import { NotificationModule } from '../notification/notification.module';
 import { LoggerModule } from '@app/common';
 import { PlansModule } from 'src/plans/plans.module';
+import { CheckoutModule } from 'src/checkout/checkout.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { PlansModule } from 'src/plans/plans.module';
     NotificationModule,
     LoggerModule,
     PlansModule,
+    CheckoutModule,
   ],
   controllers: [WebhookController, CoinbaseWebhookController],
 })

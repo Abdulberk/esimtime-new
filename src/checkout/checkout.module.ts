@@ -8,6 +8,8 @@ import { CartModule } from '../cart/cart.module';
 import { NotificationModule } from '../notification/notification.module';
 import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
+import { StripeModule } from 'src/payment/stripe.module';
+
 
 @Module({
   imports: [
@@ -17,6 +19,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
     CartModule,
     NotificationModule,
     JwtModule.register({}),
+    StripeModule.forRootAsync(),
   ],
   providers: [CheckoutService],
   controllers: [CheckoutController],
