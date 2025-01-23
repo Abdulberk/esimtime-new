@@ -432,17 +432,17 @@ export class ProductService {
         this.databaseService.prisma.planType.findMany(),
         this.databaseService.prisma.mayaProduct.findMany(),
       ]);
-  
+
       if (!planTypes.length || !mayaProducts.length) {
         throw new Error('No plan types or Maya products found');
       }
-  
+
       const BATCH_SIZE = 20;
       const operations = [];
-  
+
       for (let i = 0; i < planTypes.length; i += BATCH_SIZE) {
         const batch = planTypes.slice(i, i + BATCH_SIZE);
-        
+
         const batchOperations = await Promise.all(
           batch.map(async (planType) => {
             try {
@@ -452,16 +452,16 @@ export class ProductService {
                   product.data_gb === planType.dataQuotaMb / 1000 &&
                   product.duration_days === planType.validityDays - 1,
               );
-  
+
               if (!existingProduct) {
                 return null;
               }
-  
+
               const templateGroup =
                 planType.countries.length > 1
                   ? TemplateGroup.REGIONAL
                   : TemplateGroup.LOCAL;
-  
+
               let region: string;
               if (templateGroup === TemplateGroup.REGIONAL) {
                 const templateNameLower = planType.name.toLowerCase();
@@ -490,11 +490,14 @@ export class ProductService {
               } else {
                 region = existingProduct.country_iso2;
               }
-  
+
               const price = Number(existingProduct.price);
               const slug = this.slugify(planType.name);
-              const randomImageUrl = await this.s3Service.getRandomImageFromFolder('product/covers/');
-  
+              const randomImageUrl =
+                await this.s3Service.getRandomImageFromFolder(
+                  'product/covers/',
+                );
+
               return {
                 where: {
                   planTypeId: planType.id.toString(),
@@ -537,35 +540,37 @@ export class ProductService {
             }
           }),
         );
-  
+
         operations.push(...batchOperations.filter(Boolean));
-        await new Promise(resolve => setTimeout(resolve, 50));
-        
+        await new Promise((resolve) => setTimeout(resolve, 50));
+
         this.logger.log(
           `Prepared batch ${Math.floor(i / BATCH_SIZE) + 1} of ${Math.ceil(planTypes.length / BATCH_SIZE)}`,
         );
       }
-  
+
       const CHUNK_SIZE = 3;
       let processed = 0;
       let failedOperations = [];
-  
+
       for (let i = 0; i < operations.length; i += CHUNK_SIZE) {
         const chunk = operations.slice(i, i + CHUNK_SIZE);
-        
+
         try {
           await this.databaseService.prisma.$connect();
-  
+
           for (const operation of chunk) {
             try {
-              await this.databaseService.prisma.productTemplate.upsert(operation);
+              await this.databaseService.prisma.productTemplate.upsert(
+                operation,
+              );
               processed++;
-              
+
               this.logger.log(
                 `Processed ${processed} of ${operations.length} templates`,
               );
-  
-              await new Promise(resolve => setTimeout(resolve, 100));
+
+              await new Promise((resolve) => setTimeout(resolve, 100));
             } catch (operationError) {
               this.logger.error(
                 `Error processing single operation: ${operationError.message}`,
@@ -573,34 +578,36 @@ export class ProductService {
               failedOperations.push(operation);
             }
           }
-  
+
           await this.databaseService.prisma.$disconnect();
-          await new Promise(resolve => setTimeout(resolve, 500));
+          await new Promise((resolve) => setTimeout(resolve, 500));
         } catch (chunkError) {
           this.logger.error(`Chunk processing error: ${chunkError.message}`);
-          
+
           try {
             await this.databaseService.prisma.$disconnect();
-            await new Promise(resolve => setTimeout(resolve, 1000));
+            await new Promise((resolve) => setTimeout(resolve, 1000));
             await this.databaseService.prisma.$connect();
           } catch (reconnectError) {
             this.logger.error(`Reconnection failed: ${reconnectError.message}`);
           }
-  
+
           failedOperations.push(...chunk);
         }
       }
-  
+
       if (failedOperations.length > 0) {
-        this.logger.log(`Retrying ${failedOperations.length} failed operations...`);
-        
+        this.logger.log(
+          `Retrying ${failedOperations.length} failed operations...`,
+        );
+
         for (const operation of failedOperations) {
           try {
             await this.databaseService.prisma.$connect();
             await this.databaseService.prisma.productTemplate.upsert(operation);
             processed++;
             await this.databaseService.prisma.$disconnect();
-            await new Promise(resolve => setTimeout(resolve, 200));
+            await new Promise((resolve) => setTimeout(resolve, 200));
           } catch (retryError) {
             this.logger.error(
               `Final retry failed for operation: ${retryError.message}`,
@@ -608,7 +615,7 @@ export class ProductService {
           }
         }
       }
-  
+
       this.logger.log('Completed product template sync process');
       return `Successfully synced ${processed} templates (${failedOperations.length} failed)`;
     } catch (error) {
@@ -811,5 +818,43 @@ export class ProductService {
     );
 
     return Object.values(gbGroups).sort((a, b) => a.gb - b.gb);
+  }
+
+  // product.service.ts
+  async getSitemapData() {
+    try {
+  
+      const localProducts =
+        await this.databaseService.prisma.productTemplate.findMany({
+          where: {
+            templateGroup: TemplateGroup.LOCAL,
+            inShowCase: true,
+          },
+          select: {
+            id: true,
+            slug: true,
+            updatedAt: true,
+          },
+        });
+
+     
+      const regionalProducts =
+        await this.databaseService.prisma.productTemplate.findMany({
+          where: {
+            templateGroup: TemplateGroup.REGIONAL,
+            inShowCase: true,
+          },
+          select: {
+            id: true,
+            slug: true,
+            updatedAt: true,
+          },
+        });
+
+      return [...localProducts, ...regionalProducts];
+    } catch (error) {
+      this.logger.error('Error fetching sitemap data:', error);
+      throw new InternalServerErrorException('Failed to fetch sitemap data');
+    }
   }
 }

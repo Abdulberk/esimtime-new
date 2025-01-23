@@ -120,13 +120,19 @@ export class ProductController {
       const result = await this.productService.syncProductTemplates();
       return {
         success: true,
-        message: result
+        message: result,
       };
     } catch (error) {
       throw new InternalServerErrorException(
-        error.message || 'Failed to sync product templates'
+        error.message || 'Failed to sync product templates',
       );
     }
+  }
+
+  
+  @Get('sitemap-data')
+  async getSitemapData() {
+    return this.productService.getSitemapData();
   }
 
   @Get(':id')
@@ -164,12 +170,11 @@ export class ProductController {
     return templates;
   }
 
-
   @Post('reset-and-sync')
-@UseGuards(JwtAuthGuard, RoleGuard)
-@Roles(Role.ADMIN)
-async resetAndSync() {
-  return this.productService.resetAndSyncProductTemplates();
-}
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async resetAndSync() {
+    return this.productService.resetAndSyncProductTemplates();
+  }
 
 }
