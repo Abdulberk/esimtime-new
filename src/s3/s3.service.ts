@@ -7,7 +7,7 @@ import {
   ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { Readable } from 'stream';
+import { NodeHttpHandler } from '@smithy/node-http-handler';
 @Injectable()
 export class S3Service {
   private readonly s3Client: S3Client;
@@ -22,6 +22,21 @@ export class S3Service {
           'AWS_SECRET_ACCESS_KEY',
         ),
       },
+      requestHandler: new NodeHttpHandler({
+        connectionTimeout: 5000,
+        requestTimeout: 10000,
+        socketAcquisitionWarningTimeout: 15000,
+        httpAgent: {
+          maxSockets: 200,
+          keepAlive: true,
+          timeout: 60000,
+        },
+        httpsAgent: {
+          maxSockets: 200,
+          keepAlive: true,
+          timeout: 60000,
+        },
+      }),
     });
 
     this.bucketName = this.configService.get<string>('AWS_S3_BUCKET_NAME');

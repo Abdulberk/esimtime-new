@@ -214,6 +214,8 @@ export class ProductService {
           validityDays: planTypeData.validity_days,
           countries: planTypeData.countries_enabled,
           policyId: planTypeData.policy_id,
+          policyName: planTypeData.policy_name,
+          uid: planTypeData.uid,
         },
       });
 
@@ -384,21 +386,6 @@ export class ProductService {
     }
   }
 
-  private getEnumValueFromString<T>(
-    value: string,
-    enumObject: T,
-  ): T[keyof T] | null {
-    const enumKey = Object.keys(enumObject).find(
-      (key) => key.toLowerCase() === value.toLowerCase(),
-    );
-
-    if (enumKey) {
-      return enumObject[enumKey as keyof T];
-    }
-
-    return null;
-  }
-
   async getProductById(id: number) {
     const product =
       await this.databaseService.prisma.productTemplate.findUnique({
@@ -440,133 +427,223 @@ export class ProductService {
   @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
   async syncProductTemplates() {
     this.logger.log('Starting product template sync...');
-
     try {
       const [planTypes, mayaProducts] = await Promise.all([
         this.databaseService.prisma.planType.findMany(),
         this.databaseService.prisma.mayaProduct.findMany(),
       ]);
-
+  
       if (!planTypes.length || !mayaProducts.length) {
         throw new Error('No plan types or Maya products found');
       }
-
-      const operations = planTypes
-        .map((planType) => {
-          try {
-            const existingProduct = mayaProducts.find(
-              (product) =>
-                product.country_iso3 === planType.countries[0] &&
-                product.data_gb === planType.dataQuotaMb / 1000 &&
-                product.duration_days === planType.validityDays - 1,
-            );
-
-            if (!existingProduct) {
-              return null;
-            }
-
-            const templateGroup =
-              planType.countries.length > 1
-                ? TemplateGroup.REGIONAL
-                : TemplateGroup.LOCAL;
-
-            let region: string;
-            if (templateGroup === TemplateGroup.REGIONAL) {
-              const templateNameLower = planType.name.toLowerCase();
-              if (templateNameLower.includes('europe')) {
-                region = 'europe';
-              } else if (templateNameLower.includes('asia')) {
-                region = 'asia';
-              } else if (templateNameLower.includes('caribbean')) {
-                region = 'caribbean';
-              } else if (templateNameLower.includes('caucasus')) {
-                region = 'caucasus';
-              } else if (templateNameLower.includes('balkans')) {
-                region = 'balkans';
-              } else if (templateNameLower.includes('middle east')) {
-                region = 'middle_east';
-              } else if (templateNameLower.includes('oceania')) {
-                region = 'oceania';
-              } else if (templateNameLower.includes('latin america')) {
-                region = 'latam';
+  
+      const BATCH_SIZE = 20;
+      const operations = [];
+  
+      for (let i = 0; i < planTypes.length; i += BATCH_SIZE) {
+        const batch = planTypes.slice(i, i + BATCH_SIZE);
+        
+        const batchOperations = await Promise.all(
+          batch.map(async (planType) => {
+            try {
+              const existingProduct = mayaProducts.find(
+                (product) =>
+                  product.country_iso3 === planType.countries[0] &&
+                  product.data_gb === planType.dataQuotaMb / 1000 &&
+                  product.duration_days === planType.validityDays - 1,
+              );
+  
+              if (!existingProduct) {
+                return null;
+              }
+  
+              const templateGroup =
+                planType.countries.length > 1
+                  ? TemplateGroup.REGIONAL
+                  : TemplateGroup.LOCAL;
+  
+              let region: string;
+              if (templateGroup === TemplateGroup.REGIONAL) {
+                const templateNameLower = planType.name.toLowerCase();
+                if (templateNameLower.includes('europe')) {
+                  region = 'europe';
+                } else if (templateNameLower.includes('asia')) {
+                  region = 'asia';
+                } else if (templateNameLower.includes('caribbean')) {
+                  region = 'caribbean';
+                } else if (templateNameLower.includes('caucasus')) {
+                  region = 'caucasus';
+                } else if (templateNameLower.includes('balkans')) {
+                  region = 'balkans';
+                } else if (templateNameLower.includes('middle east')) {
+                  region = 'middle_east';
+                } else if (templateNameLower.includes('oceania')) {
+                  region = 'oceania';
+                } else if (templateNameLower.includes('latin america')) {
+                  region = 'latam';
+                } else {
+                  region = existingProduct.country_iso2;
+                  this.logger.warn(
+                    `Could not determine region from template name: ${planType.name}`,
+                  );
+                }
               } else {
                 region = existingProduct.country_iso2;
-                this.logger.warn(
-                  `Could not determine region from template name: ${planType.name}`,
-                );
               }
-            } else {
-              region = existingProduct.country_iso2;
+  
+              const price = Number(existingProduct.price);
+              const slug = this.slugify(planType.name);
+              const randomImageUrl = await this.s3Service.getRandomImageFromFolder('product/covers/');
+  
+              return {
+                where: {
+                  planTypeId: planType.id.toString(),
+                },
+                update: {
+                  templateName: planType.name,
+                  region,
+                  validCountry: planType.countries,
+                  trafficPolicyId: planType.policyId,
+                  trafficPolicyName: planType.policyName,
+                  maxDataAllowance: planType.dataQuotaMb,
+                  validityDays: planType.validityDays,
+                  price,
+                  slug,
+                  templateGroup,
+                  primaryImageUrl: randomImageUrl,
+                },
+                create: {
+                  templateName: planType.name,
+                  region,
+                  validCountry: planType.countries,
+                  trafficPolicyId: planType.policyId,
+                  trafficPolicyName: planType.policyName,
+                  maxDataAllowance: planType.dataQuotaMb,
+                  validityDays: planType.validityDays,
+                  slug,
+                  price,
+                  planTypeId: planType.id.toString(),
+                  inShowCase: true,
+                  templateGroup,
+                  primaryImageUrl: randomImageUrl,
+                },
+              };
+            } catch (error) {
+              this.logger.error(
+                `Error preparing operation for plan type ${planType.uid}:`,
+                error,
+              );
+              return null;
             }
-
-            const originalPrice = Number(existingProduct.price);
-            const calculatedPrice = adjustPrice(originalPrice);
-            const slug = this.slugify(planType.name);
-
-            return {
-              where: {
-                planTypeId: planType.id.toString(),
-              },
-              update: {
-                templateName: planType.name,
-                region,
-                validCountry: planType.countries,
-                trafficPolicyId: planType.policyId,
-                trafficPolicyName: planType.policyName,
-                maxDataAllowance: planType.dataQuotaMb,
-                validityDays: planType.validityDays,
-                price: calculatedPrice,
-                slug,
-                templateGroup,
-              },
-              create: {
-                templateName: planType.name,
-                region,
-                validCountry: planType.countries,
-                trafficPolicyId: planType.policyId,
-                trafficPolicyName: planType.policyName,
-                maxDataAllowance: planType.dataQuotaMb,
-                validityDays: planType.validityDays,
-                slug,
-                price: calculatedPrice,
-                planTypeId: planType.id.toString(),
-                inShowCase: true,
-                templateGroup,
-              },
-            };
-          } catch (error) {
-            this.logger.error(
-              `Error preparing operation for plan type ${planType.uid}:`,
-              error,
-            );
-            return null;
-          }
-        })
-        .filter(Boolean);
-
-      const CHUNK_SIZE = 50;
-      let processed = 0;
-
-      for (let i = 0; i < operations.length; i += CHUNK_SIZE) {
-        const chunk = operations.slice(i, i + CHUNK_SIZE);
-
-        await Promise.all(
-          chunk.map((operation) =>
-            this.databaseService.prisma.productTemplate.upsert(operation),
-          ),
+          }),
         );
-
-        processed += chunk.length;
+  
+        operations.push(...batchOperations.filter(Boolean));
+        await new Promise(resolve => setTimeout(resolve, 50));
+        
         this.logger.log(
-          `Processed ${processed} of ${operations.length} templates`,
+          `Prepared batch ${Math.floor(i / BATCH_SIZE) + 1} of ${Math.ceil(planTypes.length / BATCH_SIZE)}`,
         );
       }
-
+  
+      const CHUNK_SIZE = 3;
+      let processed = 0;
+      let failedOperations = [];
+  
+      for (let i = 0; i < operations.length; i += CHUNK_SIZE) {
+        const chunk = operations.slice(i, i + CHUNK_SIZE);
+        
+        try {
+          await this.databaseService.prisma.$connect();
+  
+          for (const operation of chunk) {
+            try {
+              await this.databaseService.prisma.productTemplate.upsert(operation);
+              processed++;
+              
+              this.logger.log(
+                `Processed ${processed} of ${operations.length} templates`,
+              );
+  
+              await new Promise(resolve => setTimeout(resolve, 100));
+            } catch (operationError) {
+              this.logger.error(
+                `Error processing single operation: ${operationError.message}`,
+              );
+              failedOperations.push(operation);
+            }
+          }
+  
+          await this.databaseService.prisma.$disconnect();
+          await new Promise(resolve => setTimeout(resolve, 500));
+        } catch (chunkError) {
+          this.logger.error(`Chunk processing error: ${chunkError.message}`);
+          
+          try {
+            await this.databaseService.prisma.$disconnect();
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            await this.databaseService.prisma.$connect();
+          } catch (reconnectError) {
+            this.logger.error(`Reconnection failed: ${reconnectError.message}`);
+          }
+  
+          failedOperations.push(...chunk);
+        }
+      }
+  
+      if (failedOperations.length > 0) {
+        this.logger.log(`Retrying ${failedOperations.length} failed operations...`);
+        
+        for (const operation of failedOperations) {
+          try {
+            await this.databaseService.prisma.$connect();
+            await this.databaseService.prisma.productTemplate.upsert(operation);
+            processed++;
+            await this.databaseService.prisma.$disconnect();
+            await new Promise(resolve => setTimeout(resolve, 200));
+          } catch (retryError) {
+            this.logger.error(
+              `Final retry failed for operation: ${retryError.message}`,
+            );
+          }
+        }
+      }
+  
       this.logger.log('Completed product template sync process');
-      return `Successfully synced ${processed} templates`;
+      return `Successfully synced ${processed} templates (${failedOperations.length} failed)`;
     } catch (error) {
       this.logger.error(
         `Error syncing product templates: ${error.message}`,
+        error.stack,
+      );
+      throw error;
+    } finally {
+      try {
+        await this.databaseService.prisma.$disconnect();
+      } catch (disconnectError) {
+        this.logger.error(
+          `Error disconnecting from database: ${disconnectError.message}`,
+        );
+      }
+    }
+  }
+
+  async resetAndSyncProductTemplates() {
+    try {
+      await this.databaseService.prisma.$transaction(async (prisma) => {
+        await prisma.order.deleteMany({});
+        console.log('All orders deleted');
+
+        await prisma.productTemplate.deleteMany({});
+        console.log('All product templates deleted');
+      });
+
+      console.log('Database cleaned, starting fresh sync...');
+
+      return this.syncProductTemplates();
+    } catch (error) {
+      this.logger.error(
+        `Error in reset and sync process: ${error.message}`,
         error.stack,
       );
       throw error;

@@ -112,6 +112,23 @@ export class ProductController {
     return this.productService.filterProducts(query);
   }
 
+  @Get('sync-templates')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async syncTemplates() {
+    try {
+      const result = await this.productService.syncProductTemplates();
+      return {
+        success: true,
+        message: result
+      };
+    } catch (error) {
+      throw new InternalServerErrorException(
+        error.message || 'Failed to sync product templates'
+      );
+    }
+  }
+
   @Get(':id')
   async getProductById(@Param('id') id: number) {
     const product = await this.productService.getProductById(id);
@@ -146,4 +163,13 @@ export class ProductController {
       });
     return templates;
   }
+
+
+  @Post('reset-and-sync')
+@UseGuards(JwtAuthGuard, RoleGuard)
+@Roles(Role.ADMIN)
+async resetAndSync() {
+  return this.productService.resetAndSyncProductTemplates();
+}
+
 }
