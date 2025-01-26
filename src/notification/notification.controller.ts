@@ -66,12 +66,10 @@ export class NotificationController {
         throw new Error('User email not found');
       }
 
-    
       const qrCodeDataURL = await this.qrCodeService.generateQRCode(
         dto.activationCode,
       );
 
- 
       const s3QrCodeUrl = await this.uploadQRCodeToS3(
         qrCodeDataURL,
         `qrcodes/${userId}/activation-qr-${Date.now()}.png`,

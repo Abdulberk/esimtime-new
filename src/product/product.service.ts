@@ -823,7 +823,6 @@ export class ProductService {
   // product.service.ts
   async getSitemapData() {
     try {
-  
       const localProducts =
         await this.databaseService.prisma.productTemplate.findMany({
           where: {
@@ -837,7 +836,6 @@ export class ProductService {
           },
         });
 
-     
       const regionalProducts =
         await this.databaseService.prisma.productTemplate.findMany({
           where: {

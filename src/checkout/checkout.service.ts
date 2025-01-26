@@ -48,9 +48,9 @@ export class CheckoutService {
 
       const cart = await this.cartService.getCart(userId);
 
-    if (!cart.items.length) {
-      throw new BadRequestException('Cart is empty');
-    }
+      if (!cart.items.length) {
+        throw new BadRequestException('Cart is empty');
+      }
 
       const orderResult = await this.orderService.createBulkOrder({
         items: cart.items.map((item) => ({

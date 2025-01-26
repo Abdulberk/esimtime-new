@@ -234,8 +234,8 @@ export class StripeService {
     checkoutSessionId: string,
   ): Promise<Stripe.Checkout.Session> {
     const baseUrl = this.configService.get<string>('PAYMENT_SUCCESS_BASE_URL');
-  
-    const lineItems = items.map(item => ({
+
+    const lineItems = items.map((item) => ({
       price_data: {
         currency: 'usd',
         product_data: {
@@ -246,7 +246,7 @@ export class StripeService {
       },
       quantity: item.quantity,
     }));
-  
+
     const session = await this.stripe.checkout.sessions.create({
       payment_method_types: ['card'],
       line_items: lineItems,
@@ -259,7 +259,7 @@ export class StripeService {
         checkoutSessionId,
       },
     });
-  
+
     return session;
   }
 }

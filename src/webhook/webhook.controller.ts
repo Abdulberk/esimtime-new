@@ -257,15 +257,12 @@ export class WebhookController {
 
       const userId = parseInt(session.metadata.userId);
       const checkoutSessionId = session.metadata.checkoutSessionId;
-    
 
       const result = await this.checkoutService.processCheckout(
         userId,
         checkoutSessionId,
         PaymentMethod.CARD,
       );
-
-   
 
       console.log('Bulk purchase result:', result);
 

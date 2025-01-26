@@ -13,5 +13,4 @@ export class SendActivationDetailsDto {
   @IsString()
   @IsNotEmpty()
   smdpAddress: string;
-
 }

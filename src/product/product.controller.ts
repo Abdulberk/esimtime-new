@@ -129,7 +129,6 @@ export class ProductController {
     }
   }
 
-  
   @Get('sitemap-data')
   async getSitemapData() {
     return this.productService.getSitemapData();
@@ -176,5 +175,4 @@ export class ProductController {
   async resetAndSync() {
     return this.productService.resetAndSyncProductTemplates();
   }
-
 }

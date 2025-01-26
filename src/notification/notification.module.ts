@@ -18,7 +18,7 @@ import { QrcodeModule } from 'src/qrcode/qrcode.module';
     SmsNotificationModule,
     JwtModule.register({}),
     S3Module,
-    QrcodeModule
+    QrcodeModule,
   ],
   providers: [
     NotificationService,

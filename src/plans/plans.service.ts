@@ -1168,4 +1168,28 @@ export class PlansService {
       };
     } catch (error) {}
   }
+
+  async findEsimByIccid(iccid: string) {
+    return this.databaseService.prisma.esim.findUnique({
+      where: { iccid },
+    });
+  }
+
+  async getPlansByEsimId(esimId: number) {
+    return this.databaseService.prisma.plan.findMany({
+      where: { esimId },
+      include: {
+        planType: true,
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
+    });
+  }
+
+  async getPlanType(planTypeId: string) {
+    return this.databaseService.prisma.planType.findUnique({
+      where: { id: planTypeId },
+    });
+  }
 }

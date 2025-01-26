@@ -10,7 +10,6 @@ import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { StripeModule } from 'src/payment/stripe.module';
 
-
 @Module({
   imports: [
     ThrottlerModule,
