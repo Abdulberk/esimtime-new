@@ -312,7 +312,6 @@ export class ProductService {
 
   async filterProducts(query: FilterProductDTO) {
     const { type, country, region, validity, quota } = query;
-
     try {
       const whereConditions: Prisma.ProductTemplateWhereInput = {
         templateGroup:
@@ -325,9 +324,13 @@ export class ProductService {
         if (!country) {
           throw new BadRequestException('Country is required for local type');
         }
-        whereConditions.validCountry = {
-          has: country.toUpperCase(),
-        };
+        whereConditions.AND = [
+          {
+            validCountry: {
+              equals: [country.toUpperCase()],
+            },
+          },
+        ];
       }
 
       if (type === TemplateType.REGIONAL && region) {
@@ -384,7 +387,7 @@ export class ProductService {
       this.logger.error('Filter products error:', error);
       throw new InternalServerErrorException('Failed to filter products');
     }
-  }
+}
 
   async getProductById(id: number) {
     const product =
@@ -820,7 +823,7 @@ export class ProductService {
     return Object.values(gbGroups).sort((a, b) => a.gb - b.gb);
   }
 
-  // product.service.ts
+
   async getSitemapData() {
     try {
       const localProducts =
