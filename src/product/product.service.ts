@@ -324,13 +324,48 @@ export class ProductService {
         if (!country) {
           throw new BadRequestException('Country is required for local type');
         }
-        whereConditions.AND = [
-          {
-            validCountry: {
-              equals: [country.toUpperCase()],
+
+     
+        const countryTemplateMapping = {
+        
+          'CUW': 'Netherlands Antilles',
+          'ANT': 'Netherlands Antilles',
+          'SXM': 'Sint Maarten',
+          'MAF': 'Saint Martin',
+          'BLM': 'Saint Barthélemy',
+   
+          'GGY': 'Guernsey',
+          'JEY': 'Jersey',
+          'IMN': 'Isle of Man',
+          'GBR': 'UK',
+         
+          'PRI': 'Puerto Rico',
+          'VIR': 'U.S. Virgin Islands'
+        };
+
+        const countryCode = country.toUpperCase();
+        const templateNamePattern = countryTemplateMapping[countryCode];
+
+        if (!templateNamePattern) {
+       
+          whereConditions.validCountry = {
+            equals: [countryCode]
+          };
+        } else {
+   
+          whereConditions.AND = [
+            {
+              validCountry: {
+                has: countryCode
+              }
             },
-          },
-        ];
+            {
+              templateName: {
+                contains: templateNamePattern
+              }
+            }
+          ];
+        }
       }
 
       if (type === TemplateType.REGIONAL && region) {
