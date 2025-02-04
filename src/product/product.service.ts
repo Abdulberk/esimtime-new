@@ -22,10 +22,20 @@ import { Validity } from './dto/filter-products.dto';
 import { countries, initializeCountries } from './utils/countries.util';
 import { RedisPrefixEnum } from '@app/common/redis/enums/redis-prefix.enum';
 
-interface CountryOption {
+export interface CountryOption {
   name: string;
   alpha2: string;
   alpha3: string;
+}
+
+export interface ProductTemplateSummary {
+  id: number;
+  templateName: string;
+  primaryImageUrl: string;
+  price: number;
+  validityDays: number;
+  maxDataAllowance: number;
+  slug: string;
 }
 
 @Injectable()
@@ -86,12 +96,10 @@ export class ProductService {
         RedisPrefixEnum.COUNTRIES,
         this.CACHE_KEYS.AVAILABLE_COUNTRIES,
       );
-
       if (cached) {
         this.logger.debug(`Cache hit in ${performance.now() - startTime}ms`);
         return JSON.parse(cached);
       }
-
       this.logger.debug(`Cache miss in ${performance.now() - startTime}ms`);
 
       const products =
@@ -101,12 +109,18 @@ export class ProductService {
           distinct: ['validCountry'],
         });
 
+      const antillesGroup = ['CUW', 'ANT', 'SXM', 'MAF', 'BLM'];
+
       const uniqueCountries = new Set<string>();
       products.forEach((product) => {
         if (Array.isArray(product.validCountry)) {
-          product.validCountry.forEach((country) =>
-            uniqueCountries.add(country),
-          );
+          product.validCountry.forEach((country) => {
+            if (antillesGroup.includes(country)) {
+              uniqueCountries.add('ANT');
+            } else {
+              uniqueCountries.add(country);
+            }
+          });
         }
       });
 
@@ -325,45 +339,41 @@ export class ProductService {
           throw new BadRequestException('Country is required for local type');
         }
 
-     
         const countryTemplateMapping = {
-        
-          'CUW': 'Netherlands Antilles',
-          'ANT': 'Netherlands Antilles',
-          'SXM': 'Sint Maarten',
-          'MAF': 'Saint Martin',
-          'BLM': 'Saint Barthélemy',
-   
-          'GGY': 'Guernsey',
-          'JEY': 'Jersey',
-          'IMN': 'Isle of Man',
-          'GBR': 'UK',
-         
-          'PRI': 'Puerto Rico',
-          'VIR': 'U.S. Virgin Islands'
+          CUW: 'Netherlands Antilles',
+          ANT: 'Netherlands Antilles',
+          SXM: 'Sint Maarten',
+          MAF: 'Saint Martin',
+          BLM: 'Saint Barthélemy',
+
+          GGY: 'Guernsey',
+          JEY: 'Jersey',
+          IMN: 'Isle of Man',
+          GBR: 'UK',
+
+          PRI: 'Puerto Rico',
+          VIR: 'U.S. Virgin Islands',
         };
 
         const countryCode = country.toUpperCase();
         const templateNamePattern = countryTemplateMapping[countryCode];
 
         if (!templateNamePattern) {
-       
           whereConditions.validCountry = {
-            equals: [countryCode]
+            equals: [countryCode],
           };
         } else {
-   
           whereConditions.AND = [
             {
               validCountry: {
-                has: countryCode
-              }
+                has: countryCode,
+              },
             },
             {
               templateName: {
-                contains: templateNamePattern
-              }
-            }
+                contains: templateNamePattern,
+              },
+            },
           ];
         }
       }
@@ -422,7 +432,7 @@ export class ProductService {
       this.logger.error('Filter products error:', error);
       throw new InternalServerErrorException('Failed to filter products');
     }
-}
+  }
 
   async getProductById(id: number) {
     const product =
@@ -772,9 +782,35 @@ export class ProductService {
   private async processCountryDetails(
     uniqueCountries: Set<string>,
   ): Promise<CountryOption[]> {
+    const specialCountries: Record<string, CountryOption> = {
+      XKX: {
+        name: 'Kosovo',
+        alpha2: 'XK',
+        alpha3: 'XKX',
+      },
+      ANT: {
+        name: 'Netherlands Antilles',
+        alpha2: 'AN',
+        alpha3: 'ANT',
+      },
+    };
+
+    const antillesGroup = ['CUW', 'ANT', 'SXM', 'MAF', 'BLM'];
+
     const countryDetails = Array.from(uniqueCountries)
       .map((alpha3) => {
         try {
+          if (specialCountries[alpha3]) {
+            return specialCountries[alpha3];
+          }
+
+          if (antillesGroup.includes(alpha3)) {
+            if (alpha3 === 'ANT') {
+              return specialCountries['ANT'];
+            }
+            return null;
+          }
+
           const alpha2 = countries.alpha3ToAlpha2(alpha3);
           if (!alpha2) return null;
 
@@ -858,7 +894,6 @@ export class ProductService {
     return Object.values(gbGroups).sort((a, b) => a.gb - b.gb);
   }
 
-
   async getSitemapData() {
     try {
       const localProducts =
@@ -891,6 +926,81 @@ export class ProductService {
     } catch (error) {
       this.logger.error('Error fetching sitemap data:', error);
       throw new InternalServerErrorException('Failed to fetch sitemap data');
+    }
+  }
+
+  async getCountryDetails(countryCode: string) {
+    try {
+      const code = countryCode.toUpperCase();
+
+   
+      const countries = await this.getAvailableCountries();
+      const country = countries.find(
+        (c) => c.alpha2 === code || c.alpha3 === code,
+      );
+
+      if (!country) {
+        throw new NotFoundException('Country not found');
+      }
+
+      const countryMapping: { [key: string]: string[] } = {
+        ANT: ['CUW', 'ANT', 'SXM', 'MAF', 'BLM'],
+   
+      };
+
+      const searchCountries = countryMapping[code] || [code];
+
+     
+      const plans = await this.databaseService.prisma.productTemplate.findMany({
+        where: {
+          AND: [
+            { templateGroup: TemplateGroup.LOCAL },
+            { validCountry: { hasSome: searchCountries } },
+            { inShowCase: true },
+          ],
+        },
+        orderBy: [
+          { maxDataAllowance: 'asc' },
+          { validityDays: 'asc' },
+          { price: 'asc' },
+        ],
+      });
+
+    
+      const groupedPlans = plans.reduce(
+        (acc, plan) => {
+          const gb = plan.maxDataAllowance / 1000;
+
+          if (!acc[gb]) {
+            acc[gb] = {
+              dataAmount: gb,
+              plans: [],
+            };
+          }
+
+          acc[gb].plans.push({
+            id: plan.id,
+            name: plan.templateName,
+            validityDays: plan.validityDays,
+            price: plan.price,
+            trafficPolicyName: plan.trafficPolicyName,
+            primaryImageUrl: plan.primaryImageUrl,
+          });
+
+          return acc;
+        },
+        {} as Record<number, { dataAmount: number; plans: any[] }>,
+      );
+
+      return {
+        country,
+        planGroups: Object.values(groupedPlans).sort(
+          (a, b) => a.dataAmount - b.dataAmount,
+        ),
+      };
+    } catch (error) {
+      this.logger.error('Error in getCountryDetails:', error);
+      throw error;
     }
   }
 }

@@ -9,6 +9,7 @@ import {
   Patch,
   Logger,
   InternalServerErrorException,
+  NotFoundException,
 } from '@nestjs/common';
 import { ProductService } from './product.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
@@ -40,6 +41,8 @@ export class ProductController {
       return { message: error.message };
     }
   }
+
+
 
   @Get('popular')
   async getMostPopularProducts(@Query('limit') limit?: string) {
@@ -175,4 +178,10 @@ export class ProductController {
   async resetAndSync() {
     return this.productService.resetAndSyncProductTemplates();
   }
+
+  @Get('country/:code')
+  async getCountryDetails(@Param('code') countryCode: string) {
+    return this.productService.getCountryDetails(countryCode);
+  }
+ 
 }
