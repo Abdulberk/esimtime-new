@@ -52,6 +52,15 @@ export class ProductController {
     return products;
   }
 
+  @Get('popular-countries')
+  async getPopularCountries(@Query('limit') limit?: string) {
+    const parsedLimit = limit ? parseInt(limit, 10) : 6;
+    const validLimit = isNaN(parsedLimit) ? 6 : parsedLimit;
+    const countries = await this.productService.getPopularCountries(validLimit);
+    return countries;
+  }
+
+  
   @Get(':id/variants')
   async getProductWithVariants(@Param('id') id: string) {
     return await this.productService.getProductWithVariants(Number(id));

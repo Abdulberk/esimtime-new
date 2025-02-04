@@ -148,6 +148,86 @@ export class ProductService {
     }
   }
 
+  private mapCountryCodesToDetails(countryCodes: string[]) {
+    const specialCountries: Record<string, CountryOption> = {
+      XKX: {
+        name: 'Kosovo',
+        alpha2: 'XK',
+        alpha3: 'XKX',
+      },
+      ANT: {
+        name: 'Netherlands Antilles',
+        alpha2: 'AN',
+        alpha3: 'ANT',
+      },
+    };
+  
+    return countryCodes
+      .map(code => {
+        try {
+       
+          if (specialCountries[code]) {
+            return specialCountries[code];
+          }
+
+          const alpha2 = countries.alpha3ToAlpha2(code);
+          if (!alpha2) return null;
+  
+          const name = countries.getName(alpha2, 'en', { select: 'official' });
+          if (!name) return null;
+  
+          return {
+            name,
+            alpha2,
+            alpha3: code,
+          };
+        } catch (error) {
+          this.logger.warn(`Error processing country code: ${code}`);
+          return null;
+        }
+      })
+      .filter((country): country is CountryOption => country !== null)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+
+
+  async getPopularCountries(limit: number = 6) {
+    try {
+      // Redis'ten popüler ülkeleri al
+      const topQueriedCountries = await this.redisService.getTopQueriedCountries(limit);
+      
+      if (!topQueriedCountries || topQueriedCountries.length === 0) {
+        // Redis'te veri yoksa showcase'deki ülkeleri getir
+        const showcaseProducts = await this.databaseService.prisma.productTemplate.findMany({
+          where: { 
+            AND: [
+              { inShowCase: true },
+              { templateGroup: TemplateGroup.LOCAL }
+            ]
+          },
+          select: {
+            validCountry: true
+          }
+        });
+  
+        // Unique ülke kodlarını al
+        const uniqueCountries = [...new Set(
+          showcaseProducts.flatMap(product => product.validCountry)
+        )].slice(0, limit);
+  
+        // Ülke detaylarını dönüştür
+        return this.mapCountryCodesToDetails(uniqueCountries);
+      }
+  
+      // Redis'teki ülke kodlarını detaylara dönüştür
+      return this.mapCountryCodesToDetails(topQueriedCountries);
+    } catch (error) {
+      this.logger.error('Error fetching popular countries:', error);
+      throw new InternalServerErrorException('Failed to fetch popular countries');
+    }
+  }
+
   async invalidateCountriesCache(): Promise<void> {
     try {
       await this.redisService.delete(
@@ -929,74 +1009,95 @@ export class ProductService {
     }
   }
 
-  async getCountryDetails(countryCode: string) {
-    try {
-      const code = countryCode.toUpperCase();
+ async getCountryDetails(countryCode: string) {
+  try {
+    const code = countryCode.toUpperCase();
+    
 
-      const countries = await this.getAvailableCountries();
-      const country = countries.find(
-        (c) => c.alpha2 === code || c.alpha3 === code,
-      );
+    const countries = await this.getAvailableCountries();
+    const country = countries.find(
+      (c) => c.alpha2 === code || c.alpha3 === code,
+    );
+    
+    if (!country) {
+      throw new NotFoundException('Country not found');
+    }
 
-      if (!country) {
-        throw new NotFoundException('Country not found');
-      }
+  
+    await this.redisService.incrementCountryQueryCount(country.alpha3);
+    this.logger.debug(`Incremented query count for country: ${country.alpha3}`);
 
-      const countryMapping: { [key: string]: string[] } = {
-        ANT: ['CUW', 'ANT', 'SXM', 'MAF', 'BLM'],
-      };
+  
+    const countryMapping: { [key: string]: string[] } = {
+      ANT: ['CUW', 'ANT', 'SXM', 'MAF', 'BLM'],
+      GBR: ['GBR', 'GGY', 'JEY', 'IMN'], 
+      USA: ['USA', 'PRI', 'VIR'], 
+    };
 
-      const searchCountries = countryMapping[code] || [code];
 
-      const plans = await this.databaseService.prisma.productTemplate.findMany({
-        where: {
-          AND: [
-            { templateGroup: TemplateGroup.LOCAL },
-            { validCountry: { hasSome: searchCountries } },
-            { inShowCase: true },
-          ],
-        },
-        orderBy: [
-          { maxDataAllowance: 'asc' },
-          { validityDays: 'asc' },
-          { price: 'asc' },
+    const searchCountries = countryMapping[code] || [code];
+
+  
+    const plans = await this.databaseService.prisma.productTemplate.findMany({
+      where: {
+        AND: [
+          { templateGroup: TemplateGroup.LOCAL },
+          { validCountry: { hasSome: searchCountries } },
+          { inShowCase: true },
         ],
-      });
+      },
+      orderBy: [
+        { maxDataAllowance: 'asc' },
+        { validityDays: 'asc' },
+        { price: 'asc' },
+      ],
+    });
 
-      const groupedPlans = plans.reduce(
-        (acc, plan) => {
-          const gb = plan.maxDataAllowance / 1000;
+    const groupedPlans = plans.reduce(
+      (acc, plan) => {
+        const gb = plan.maxDataAllowance / 1000;
+        if (!acc[gb]) {
+          acc[gb] = {
+            dataAmount: gb,
+            plans: [],
+          };
+        }
+        acc[gb].plans.push({
+          id: plan.id,
+          name: plan.templateName,
+          validityDays: plan.validityDays,
+          price: plan.price,
+          trafficPolicyName: plan.trafficPolicyName,
+          primaryImageUrl: plan.primaryImageUrl,
+        });
+        return acc;
+      },
+      {} as Record<number, { dataAmount: number; plans: any[] }>,
+    );
 
-          if (!acc[gb]) {
-            acc[gb] = {
-              dataAmount: gb,
-              plans: [],
-            };
-          }
+  
+    return {
+      country,
+      planGroups: Object.values(groupedPlans).sort(
+        (a, b) => a.dataAmount - b.dataAmount,
+      ),
+    };
 
-          acc[gb].plans.push({
-            id: plan.id,
-            name: plan.templateName,
-            validityDays: plan.validityDays,
-            price: plan.price,
-            trafficPolicyName: plan.trafficPolicyName,
-            primaryImageUrl: plan.primaryImageUrl,
-          });
+  } catch (error) {
+  
+    this.logger.error('Error in getCountryDetails:', {
+      error: error.message,
+      countryCode,
+      stack: error.stack,
+    });
 
-          return acc;
-        },
-        {} as Record<number, { dataAmount: number; plans: any[] }>,
-      );
-
-      return {
-        country,
-        planGroups: Object.values(groupedPlans).sort(
-          (a, b) => a.dataAmount - b.dataAmount,
-        ),
-      };
-    } catch (error) {
-      this.logger.error('Error in getCountryDetails:', error);
+    if (error instanceof NotFoundException) {
       throw error;
     }
+
+    throw new InternalServerErrorException(
+      'Failed to retrieve country details and plans'
+    );
   }
+}
 }

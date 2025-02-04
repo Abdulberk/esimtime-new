@@ -7,6 +7,7 @@ const OTP_EXPIRATION_TIME = 300;
 @Injectable()
 export class RedisService {
   private readonly PLAN_QUERY_COUNTS_KEY = 'plan-query-counts';
+  private readonly COUNTRY_QUERY_COUNTS_KEY = 'country-query-counts';
   constructor(
     @Inject(RedisRepository) private readonly redisRepository: RedisRepository,
   ) {}
@@ -114,5 +115,50 @@ export class RedisService {
   async deleteSession(telegramUserId: number): Promise<void> {
     const sessionKey = `session:user:${telegramUserId}`;
     await this.redisRepository.delete(RedisPrefixEnum.SESSION, sessionKey);
+  }
+
+  async incrementCountryQueryCount(countryCode: string): Promise<void> {
+    try {
+      await this.redisRepository.zincrby(
+        this.COUNTRY_QUERY_COUNTS_KEY,
+        1,
+        countryCode,
+      );
+    } catch (error) {
+      console.error('Error incrementing country query count:', error);
+    }
+  }
+
+  async getTopQueriedCountries(limit: number = 6): Promise<string[]> {
+    try {
+      return await this.redisRepository.zrevrange(
+        this.COUNTRY_QUERY_COUNTS_KEY,
+        0,
+        limit - 1,
+      );
+    } catch (error) {
+      console.error('Error getting top queried countries:', error);
+      return [];
+    }
+  }
+
+  async resetCountryQueryCounts(): Promise<void> {
+    try {
+      await this.redisRepository.delete(this.COUNTRY_QUERY_COUNTS_KEY, '');
+    } catch (error) {
+      console.error('Error resetting country query counts:', error);
+    }
+  }
+
+  async resetAllQueryCounts(): Promise<void> {
+    try {
+     
+      await Promise.all([
+        this.redisRepository.delete(this.PLAN_QUERY_COUNTS_KEY, ''),
+        this.redisRepository.delete(this.COUNTRY_QUERY_COUNTS_KEY, '')
+      ]);
+    } catch (error) {
+      console.error('Error resetting all query counts:', error);
+    }
   }
 }
