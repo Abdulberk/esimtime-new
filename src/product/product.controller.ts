@@ -42,8 +42,6 @@ export class ProductController {
     }
   }
 
-
-
   @Get('popular')
   async getMostPopularProducts(@Query('limit') limit?: string) {
     const parsedLimit = limit ? parseInt(limit, 10) : 6;
@@ -183,5 +181,4 @@ export class ProductController {
   async getCountryDetails(@Param('code') countryCode: string) {
     return this.productService.getCountryDetails(countryCode);
   }
- 
 }

@@ -933,7 +933,6 @@ export class ProductService {
     try {
       const code = countryCode.toUpperCase();
 
-   
       const countries = await this.getAvailableCountries();
       const country = countries.find(
         (c) => c.alpha2 === code || c.alpha3 === code,
@@ -945,12 +944,10 @@ export class ProductService {
 
       const countryMapping: { [key: string]: string[] } = {
         ANT: ['CUW', 'ANT', 'SXM', 'MAF', 'BLM'],
-   
       };
 
       const searchCountries = countryMapping[code] || [code];
 
-     
       const plans = await this.databaseService.prisma.productTemplate.findMany({
         where: {
           AND: [
@@ -966,7 +963,6 @@ export class ProductService {
         ],
       });
 
-    
       const groupedPlans = plans.reduce(
         (acc, plan) => {
           const gb = plan.maxDataAllowance / 1000;

@@ -133,99 +133,104 @@ export class PlansController {
   }
 
   @Get('/:iccid')
-@UseGuards(JwtAuthGuard)
-async getPlansByEsimIccid(@Param('iccid') iccid: string, @Req() req: Request) {
-  try {
-    const esim = await this.plansService.findEsimByIccid(iccid);
-    if (!esim) {
-      throw new NotFoundException('eSIM not found');
-    }
-    if (esim.userId !== req.user['sub']) {
-      throw new UnauthorizedException(
-        'You do not have permission to view these plans',
+  @UseGuards(JwtAuthGuard)
+  async getPlansByEsimIccid(
+    @Param('iccid') iccid: string,
+    @Req() req: Request,
+  ) {
+    try {
+      const esim = await this.plansService.findEsimByIccid(iccid);
+      if (!esim) {
+        throw new NotFoundException('eSIM not found');
+      }
+      if (esim.userId !== req.user['sub']) {
+        throw new UnauthorizedException(
+          'You do not have permission to view these plans',
+        );
+      }
+
+      const plans = await this.plansService.getPlansByEsimId(esim.id);
+
+      return {
+        esim: {
+          iccid: esim.iccid,
+          status: esim.status,
+          networkStatus: esim.networkStatus,
+          serviceStatus: esim.serviceStatus,
+          activationCode: esim.activationCode,
+          region: esim.region,
+        },
+        plans: await Promise.all(
+          plans.map(async (plan) => {
+            const remainingDays = plan.endTime
+              ? Math.max(
+                  0,
+                  Math.ceil(
+                    (new Date(plan.endTime).getTime() - new Date().getTime()) /
+                      (1000 * 60 * 60 * 24),
+                  ),
+                )
+              : plan.planType?.validityDays;
+
+       
+            const dataQuotaBytes = BigInt(
+              plan.planType.dataQuotaMb * 1024 * 1024,
+            );
+            const dataQuotaGb = Number(dataQuotaBytes) / (1024 * 1024 * 1024);
+
+            return {
+              id: plan.id,
+              status: plan.status,
+              statusDetails: this.getPlanStatusDetails(
+                plan.status,
+                plan.networkStatus,
+              ),
+              startTime: plan.startTime,
+              endTime: plan.endTime,
+              planTypeName: plan.planType?.name,
+              validity: {
+                total: plan.planType?.validityDays,
+                remaining: remainingDays,
+                formatted: `${remainingDays} days`,
+              },
+              dataQuota: {
+                bytes: dataQuotaBytes.toString(),
+                formatted: `${dataQuotaGb.toFixed(5)} GB`,
+              },
+              dataRemaining: {
+                bytes: dataQuotaBytes.toString(),
+                formatted: `${dataQuotaGb.toFixed(5)} GB`,
+              },
+              dataUsage: {
+                percent: plan.dataBytesUsedPercent ?? 0,
+                formatted: `${plan.dataBytesUsedPercent ?? 0}%`,
+              },
+              networkStatus: plan.networkStatus,
+              autoRecharge: plan.autoRecharge,
+              price: {
+                amount: plan.price,
+                currency: 'USD',
+                formatted: `$${plan.price?.toFixed(2)}`,
+              },
+              countriesEnabled: plan.countriesEnabled,
+              createdAt: plan.createdAt,
+              updatedAt: plan.updatedAt,
+            };
+          }),
+        ),
+      };
+    } catch (error) {
+      if (
+        error instanceof NotFoundException ||
+        error instanceof UnauthorizedException
+      ) {
+        throw error;
+      }
+      throw new InternalServerErrorException(
+        'An error occurred while fetching the plans',
       );
     }
-
-    const plans = await this.plansService.getPlansByEsimId(esim.id);
-    
-    return {
-      esim: {
-        iccid: esim.iccid,
-        status: esim.status,
-        networkStatus: esim.networkStatus,
-        serviceStatus: esim.serviceStatus,
-        activationCode: esim.activationCode,
-        region: esim.region,
-      },
-      plans: await Promise.all(
-        plans.map(async (plan) => {
-          const remainingDays = plan.endTime
-            ? Math.max(
-                0,
-                Math.ceil(
-                  (new Date(plan.endTime).getTime() - new Date().getTime()) /
-                    (1000 * 60 * 60 * 24),
-                ),
-              )
-            : plan.planType?.validityDays;
-
-          // PlanType'dan MB değerini al ve bytes'a çevir
-          const dataQuotaBytes = BigInt(plan.planType.dataQuotaMb * 1024 * 1024);
-          const dataQuotaGb = Number(dataQuotaBytes) / (1024 * 1024 * 1024);
-
-          return {
-            id: plan.id,
-            status: plan.status,
-            statusDetails: this.getPlanStatusDetails(
-              plan.status,
-              plan.networkStatus,
-            ),
-            startTime: plan.startTime,
-            endTime: plan.endTime,
-            planTypeName: plan.planType?.name,
-            validity: {
-              total: plan.planType?.validityDays,
-              remaining: remainingDays,
-              formatted: `${remainingDays} days`,
-            },
-            dataQuota: {
-              bytes: dataQuotaBytes.toString(),
-              formatted: `${dataQuotaGb.toFixed(5)} GB`
-            },
-            dataRemaining: {
-              bytes: dataQuotaBytes.toString(),
-              formatted: `${dataQuotaGb.toFixed(5)} GB`
-            },
-            dataUsage: {
-              percent: plan.dataBytesUsedPercent ?? 0,
-              formatted: `${plan.dataBytesUsedPercent ?? 0}%`,
-            },
-            networkStatus: plan.networkStatus,
-            autoRecharge: plan.autoRecharge,
-            price: {
-              amount: plan.price,
-              currency: 'USD',
-              formatted: `$${plan.price?.toFixed(2)}`,
-            },
-            countriesEnabled: plan.countriesEnabled,
-            createdAt: plan.createdAt,
-            updatedAt: plan.updatedAt,
-          };
-        }),
-      ),
-    };
-  } catch (error) {
-    if (
-      error instanceof NotFoundException ||
-      error instanceof UnauthorizedException
-    ) {
-      throw error;
-    }
-    throw new InternalServerErrorException(
-      'An error occurred while fetching the plans',
-    );
   }
-}
 
   private getPlanStatusDetails(
     status: PlanStatus,
