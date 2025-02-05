@@ -60,7 +60,6 @@ export class ProductController {
     return countries;
   }
 
-  
   @Get(':id/variants')
   async getProductWithVariants(@Param('id') id: string) {
     return await this.productService.getProductWithVariants(Number(id));

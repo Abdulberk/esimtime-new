@@ -13,7 +13,7 @@ export class RedisRepository implements OnModuleDestroy {
     return this.redisClient.get(`${prefix}:${key}`);
   }
 
-  async set(prefix: string, key: string, value: string): Promise<void> {  
+  async set(prefix: string, key: string, value: string): Promise<void> {
     await this.redisClient.set(`${prefix}:${key}`, value);
   }
 

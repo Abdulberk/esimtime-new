@@ -172,7 +172,6 @@ export class PlansController {
                 )
               : plan.planType?.validityDays;
 
-       
             const dataQuotaBytes = BigInt(
               plan.planType.dataQuotaMb * 1024 * 1024,
             );

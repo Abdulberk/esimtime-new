@@ -152,10 +152,9 @@ export class RedisService {
 
   async resetAllQueryCounts(): Promise<void> {
     try {
-     
       await Promise.all([
         this.redisRepository.delete(this.PLAN_QUERY_COUNTS_KEY, ''),
-        this.redisRepository.delete(this.COUNTRY_QUERY_COUNTS_KEY, '')
+        this.redisRepository.delete(this.COUNTRY_QUERY_COUNTS_KEY, ''),
       ]);
     } catch (error) {
       console.error('Error resetting all query counts:', error);
