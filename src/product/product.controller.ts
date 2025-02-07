@@ -189,4 +189,9 @@ export class ProductController {
   async getCountryDetails(@Param('code') countryCode: string) {
     return this.productService.getCountryDetails(countryCode);
   }
+
+  @Get('region/:code')
+async getRegionDetails(@Param('code') regionCode: string) {
+  return this.productService.getRegionDetails(regionCode);
+}
 }

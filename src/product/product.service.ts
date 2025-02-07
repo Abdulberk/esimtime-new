@@ -12,7 +12,7 @@ import { DatabaseService } from 'src/database/database.service';
 import { CreateProductTemplateDTO } from './dto/create-product.dto';
 import axios from 'axios';
 import { Prisma, ProductTemplate, TemplateGroup } from '@prisma/client';
-import { TemplateType } from './interfaces/filter-products.interface';
+import { regionDetails, RegionType, TemplateType } from './interfaces/filter-products.interface';
 import { FilterProductDTO } from './dto/filter-products.dto';
 import { RedisService } from '@app/common/redis/redis.service';
 import { S3Service } from 'src/s3/s3.service';
@@ -196,12 +196,10 @@ export class ProductService {
 
   async getPopularCountries(limit: number = 6): Promise<CountryWithPrice[]> {
     try {
-      
       const topQueriedCountries =
         await this.redisService.getTopQueriedCountries(limit);
 
       if (!topQueriedCountries || topQueriedCountries.length === 0) {
-        
         const showcaseProducts =
           await this.databaseService.prisma.productTemplate.findMany({
             where: {
@@ -216,7 +214,6 @@ export class ProductService {
             },
           });
 
-       
         const countryPrices = showcaseProducts.reduce(
           (acc, product) => {
             product.validCountry.forEach((country) => {
@@ -234,14 +231,12 @@ export class ProductService {
           {} as Record<string, { price: number; count: number }>,
         );
 
-        
         const uniqueCountries = [
           ...new Set(
             showcaseProducts.flatMap((product) => product.validCountry),
           ),
         ].slice(0, limit);
 
-       
         return uniqueCountries
           .map((code) => {
             const countryDetails = this.mapCountryCodesToDetails([code])[0];
@@ -255,7 +250,6 @@ export class ProductService {
           .sort((a, b) => a.name.localeCompare(b.name));
       }
 
-      
       const countryDetails = await Promise.all(
         topQueriedCountries.map(async (code) => {
           const plans =
@@ -1158,6 +1152,82 @@ export class ProductService {
 
       throw new InternalServerErrorException(
         'Failed to retrieve country details and plans',
+      );
+    }
+  }
+
+  async getRegionDetails(regionCode: string) {
+    try {
+      const region = regionCode.toLowerCase();
+
+      // Region kontrolü
+      if (!Object.values(RegionType).includes(region as RegionType)) {
+        throw new NotFoundException('Region not found');
+      }
+
+      // Redis için region query count artırımı
+      await this.redisService.incrementRegionQueryCount(region);
+
+      // Bölgeye ait planları çek
+      const plans = await this.databaseService.prisma.productTemplate.findMany({
+        where: {
+          AND: [
+            { templateGroup: TemplateGroup.REGIONAL },
+            { region },
+            { inShowCase: true },
+          ],
+        },
+        orderBy: [
+          { maxDataAllowance: 'asc' },
+          { validityDays: 'asc' },
+          { price: 'asc' },
+        ],
+      });
+
+      // Planları grupla
+      const groupedPlans = plans.reduce(
+        (acc, plan) => {
+          const gb = plan.maxDataAllowance / 1000;
+          if (!acc[gb]) {
+            acc[gb] = {
+              dataAmount: gb,
+              plans: [],
+            };
+          }
+          acc[gb].plans.push({
+            id: plan.id,
+            name: plan.templateName,
+            validityDays: plan.validityDays,
+            price: plan.price,
+            trafficPolicyName: plan.trafficPolicyName,
+            primaryImageUrl: plan.primaryImageUrl,
+          });
+          return acc;
+        },
+        {} as Record<number, { dataAmount: number; plans: any[] }>,
+      );
+
+      return {
+        region: {
+          name: regionDetails[region as RegionType].name,
+          code: region,
+          description: regionDetails[region as RegionType].description,
+        },
+        planGroups: Object.values(groupedPlans).sort(
+          (a, b) => a.dataAmount - b.dataAmount,
+        ),
+      };
+    } catch (error) {
+      this.logger.error('Error in getRegionDetails:', {
+        error: error.message,
+        regionCode,
+        stack: error.stack,
+      });
+      if (error instanceof NotFoundException) {
+        throw error;
+      }
+      throw new InternalServerErrorException(
+        'Failed to retrieve region details and plans',
       );
     }
   }

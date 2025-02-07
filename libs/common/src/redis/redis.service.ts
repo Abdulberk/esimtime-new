@@ -8,6 +8,7 @@ const OTP_EXPIRATION_TIME = 300;
 export class RedisService {
   private readonly PLAN_QUERY_COUNTS_KEY = 'plan-query-counts';
   private readonly COUNTRY_QUERY_COUNTS_KEY = 'country-query-counts';
+  private readonly REGION_QUERY_COUNTS_KEY = 'region-query-counts';
   constructor(
     @Inject(RedisRepository) private readonly redisRepository: RedisRepository,
   ) {}
@@ -155,9 +156,45 @@ export class RedisService {
       await Promise.all([
         this.redisRepository.delete(this.PLAN_QUERY_COUNTS_KEY, ''),
         this.redisRepository.delete(this.COUNTRY_QUERY_COUNTS_KEY, ''),
+        this.redisRepository.delete(this.REGION_QUERY_COUNTS_KEY, ''), 
       ]);
     } catch (error) {
       console.error('Error resetting all query counts:', error);
     }
   }
+
+
+  async incrementRegionQueryCount(regionCode: string): Promise<void> {
+    try {
+      await this.redisRepository.zincrby(
+        this.REGION_QUERY_COUNTS_KEY,
+        1,
+        regionCode,
+      );
+    } catch (error) {
+      console.error('Error incrementing region query count:', error);
+    }
+  }
+
+  async getTopQueriedRegions(limit: number = 6): Promise<string[]> {
+    try {
+      return await this.redisRepository.zrevrange(
+        this.REGION_QUERY_COUNTS_KEY,
+        0,
+        limit - 1,
+      );
+    } catch (error) {
+      console.error('Error getting top queried regions:', error);
+      return [];
+    }
+  }
+
+  async resetRegionQueryCounts(): Promise<void> {
+    try {
+      await this.redisRepository.delete(this.REGION_QUERY_COUNTS_KEY, '');
+    } catch (error) {
+      console.error('Error resetting region query counts:', error);
+    }
+  }
+  
 }
