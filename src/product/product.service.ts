@@ -12,7 +12,11 @@ import { DatabaseService } from 'src/database/database.service';
 import { CreateProductTemplateDTO } from './dto/create-product.dto';
 import axios from 'axios';
 import { Prisma, ProductTemplate, TemplateGroup } from '@prisma/client';
-import { regionDetails, RegionType, TemplateType } from './interfaces/filter-products.interface';
+import {
+  regionDetails,
+  RegionType,
+  TemplateType,
+} from './interfaces/filter-products.interface';
 import { FilterProductDTO } from './dto/filter-products.dto';
 import { RedisService } from '@app/common/redis/redis.service';
 import { S3Service } from 'src/s3/s3.service';
@@ -740,7 +744,7 @@ export class ProductService {
 
       const CHUNK_SIZE = 3;
       let processed = 0;
-      let failedOperations = [];
+      const failedOperations = [];
 
       for (let i = 0; i < operations.length; i += CHUNK_SIZE) {
         const chunk = operations.slice(i, i + CHUNK_SIZE);
@@ -1070,10 +1074,92 @@ export class ProductService {
     }
   }
 
+  async getRegionDetails(regionCode: string) {
+    try {
+      const region = regionCode.toLowerCase();
+
+      if (!Object.values(RegionType).includes(region as RegionType)) {
+        throw new NotFoundException('Region not found');
+      }
+
+      await this.redisService.incrementRegionQueryCount(region);
+
+      const plans = await this.databaseService.prisma.productTemplate.findMany({
+        where: {
+          AND: [
+            { templateGroup: TemplateGroup.REGIONAL },
+            { region },
+            { inShowCase: true },
+          ],
+        },
+        select: {
+          id: true,
+          templateName: true,
+          validityDays: true,
+          price: true,
+          trafficPolicyName: true,
+          primaryImageUrl: true,
+          validCountry: true,
+          maxDataAllowance: true,
+        },
+        orderBy: [
+          { maxDataAllowance: 'asc' },
+          { validityDays: 'asc' },
+          { price: 'asc' },
+        ],
+      });
+
+      const groupedPlans = plans.reduce(
+        (acc, plan) => {
+          const gb = plan.maxDataAllowance / 1000;
+          if (!acc[gb]) {
+            acc[gb] = {
+              dataAmount: gb,
+              plans: [],
+            };
+          }
+          acc[gb].plans.push({
+            id: plan.id,
+            name: plan.templateName,
+            validityDays: plan.validityDays,
+            price: plan.price,
+            trafficPolicyName: plan.trafficPolicyName,
+            primaryImageUrl: plan.primaryImageUrl,
+            validCountry: plan.validCountry,
+          });
+          return acc;
+        },
+        {} as Record<number, { dataAmount: number; plans: any[] }>,
+      );
+
+      return {
+        region: {
+          name: regionDetails[region as RegionType].name,
+          code: region,
+          description: regionDetails[region as RegionType].description,
+        },
+        planGroups: Object.values(groupedPlans).sort(
+          (a, b) => a.dataAmount - b.dataAmount,
+        ),
+      };
+    } catch (error) {
+      this.logger.error('Error in getRegionDetails:', {
+        error: error.message,
+        regionCode,
+        stack: error.stack,
+      });
+      if (error instanceof NotFoundException) {
+        throw error;
+      }
+      throw new InternalServerErrorException(
+        'Failed to retrieve region details and plans',
+      );
+    }
+  }
+
   async getCountryDetails(countryCode: string) {
     try {
       const code = countryCode.toUpperCase();
-
       const countries = await this.getAvailableCountries();
       const country = countries.find(
         (c) => c.alpha2 === code || c.alpha3 === code,
@@ -1104,6 +1190,16 @@ export class ProductService {
             { inShowCase: true },
           ],
         },
+        select: {
+          id: true,
+          templateName: true,
+          validityDays: true,
+          price: true,
+          trafficPolicyName: true,
+          primaryImageUrl: true,
+          validCountry: true,
+          maxDataAllowance: true,
+        },
         orderBy: [
           { maxDataAllowance: 'asc' },
           { validityDays: 'asc' },
@@ -1127,6 +1223,7 @@ export class ProductService {
             price: plan.price,
             trafficPolicyName: plan.trafficPolicyName,
             primaryImageUrl: plan.primaryImageUrl,
+            validCountry: plan.validCountry,
           });
           return acc;
         },
@@ -1145,89 +1242,11 @@ export class ProductService {
         countryCode,
         stack: error.stack,
       });
-
       if (error instanceof NotFoundException) {
         throw error;
       }
-
       throw new InternalServerErrorException(
         'Failed to retrieve country details and plans',
-      );
-    }
-  }
-
-  async getRegionDetails(regionCode: string) {
-    try {
-      const region = regionCode.toLowerCase();
-
-      // Region kontrolü
-      if (!Object.values(RegionType).includes(region as RegionType)) {
-        throw new NotFoundException('Region not found');
-      }
-
-      // Redis için region query count artırımı
-      await this.redisService.incrementRegionQueryCount(region);
-
-      // Bölgeye ait planları çek
-      const plans = await this.databaseService.prisma.productTemplate.findMany({
-        where: {
-          AND: [
-            { templateGroup: TemplateGroup.REGIONAL },
-            { region },
-            { inShowCase: true },
-          ],
-        },
-        orderBy: [
-          { maxDataAllowance: 'asc' },
-          { validityDays: 'asc' },
-          { price: 'asc' },
-        ],
-      });
-
-      // Planları grupla
-      const groupedPlans = plans.reduce(
-        (acc, plan) => {
-          const gb = plan.maxDataAllowance / 1000;
-          if (!acc[gb]) {
-            acc[gb] = {
-              dataAmount: gb,
-              plans: [],
-            };
-          }
-          acc[gb].plans.push({
-            id: plan.id,
-            name: plan.templateName,
-            validityDays: plan.validityDays,
-            price: plan.price,
-            trafficPolicyName: plan.trafficPolicyName,
-            primaryImageUrl: plan.primaryImageUrl,
-          });
-          return acc;
-        },
-        {} as Record<number, { dataAmount: number; plans: any[] }>,
-      );
-
-      return {
-        region: {
-          name: regionDetails[region as RegionType].name,
-          code: region,
-          description: regionDetails[region as RegionType].description,
-        },
-        planGroups: Object.values(groupedPlans).sort(
-          (a, b) => a.dataAmount - b.dataAmount,
-        ),
-      };
-    } catch (error) {
-      this.logger.error('Error in getRegionDetails:', {
-        error: error.message,
-        regionCode,
-        stack: error.stack,
-      });
-      if (error instanceof NotFoundException) {
-        throw error;
-      }
-      throw new InternalServerErrorException(
-        'Failed to retrieve region details and plans',
       );
     }
   }
