@@ -440,3 +440,38 @@ enum PolicyType {
   COOKIE
   REFUND
 }
+
+model Contact {
+  id            Int           @id @default(autoincrement())
+  firstName     String
+  lastName      String
+  email         String
+  phone         String?
+  contactReason ContactReason
+  orderNumber   String?
+  subject       String
+  message       String        @db.Text
+  status        ContactStatus @default(PENDING)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([email])
+  @@index([status])
+  @@index([contactReason])
+  @@index([createdAt])
+}
+
+enum ContactReason {
+  GENERAL
+  TECHNICAL
+  BILLING
+  ORDER
+  OTHER
+}
+
+enum ContactStatus {
+  PENDING
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}

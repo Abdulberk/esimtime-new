@@ -8,4 +8,6 @@ export enum EmailTemplates {
   PAYMENT_FAILED = 'payment-failed',
   PLAN_PURCHASE_SUCCESS = 'plan-purchase-success',
   ACTIVATION_DETAILS = 'activation-details',
+  CONTACT_FORM = 'contact-form',
+  CONTACT_CONFIRMATION = 'contact-confirmation',
 }

@@ -156,13 +156,12 @@ export class RedisService {
       await Promise.all([
         this.redisRepository.delete(this.PLAN_QUERY_COUNTS_KEY, ''),
         this.redisRepository.delete(this.COUNTRY_QUERY_COUNTS_KEY, ''),
-        this.redisRepository.delete(this.REGION_QUERY_COUNTS_KEY, ''), 
+        this.redisRepository.delete(this.REGION_QUERY_COUNTS_KEY, ''),
       ]);
     } catch (error) {
       console.error('Error resetting all query counts:', error);
     }
   }
-
 
   async incrementRegionQueryCount(regionCode: string): Promise<void> {
     try {
@@ -196,5 +195,4 @@ export class RedisService {
       console.error('Error resetting region query counts:', error);
     }
   }
-  
 }

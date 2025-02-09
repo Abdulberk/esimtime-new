@@ -28,6 +28,7 @@ import { CartModule } from './cart/cart.module';
 import { CheckoutModule } from './checkout/checkout.module';
 import { PolicyModule } from './policy/policy.module';
 import { CryptoPaymentModule } from './payment/crypto/crypto.module';
+import { ContactModule } from './contact/contact.module';
 
 @Module({
   imports: [
@@ -58,6 +59,7 @@ import { CryptoPaymentModule } from './payment/crypto/crypto.module';
     CheckoutModule,
     PolicyModule,
     CryptoPaymentModule,
+    ContactModule,
   ],
   controllers: [AppController],
   providers: [AppService],
