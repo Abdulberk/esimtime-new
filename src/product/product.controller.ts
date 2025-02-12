@@ -10,8 +10,9 @@ import {
   Logger,
   InternalServerErrorException,
   NotFoundException,
+  BadRequestException,
 } from '@nestjs/common';
-import { ProductService } from './product.service';
+import { ProductService, REGION_CONFIG } from './product.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { CreateProductTemplateDTO } from './dto/create-product.dto';
 import { FilterProductDTO } from './dto/filter-products.dto';
@@ -20,6 +21,7 @@ import { RoleGuard } from 'src/auth/guards/role.guard';
 import { Roles } from 'src/auth/decorators/role.decorator';
 import { ToggleShowcaseDTO } from './dto/toggle-showcase.dto';
 import { DatabaseService } from 'src/database/database.service';
+import { UnlimitedSyncRequest } from './types/unlimited-sync.types';
 
 @Controller('product')
 export class ProductController {
@@ -193,5 +195,196 @@ export class ProductController {
   @Get('region/:code')
   async getRegionDetails(@Param('code') regionCode: string) {
     return this.productService.getRegionDetails(regionCode);
+  }
+  /* 
+  @Post('test-unlimited-variants')
+  async testUnlimitedVariants() {
+    try {
+      // Önce Nepal için test edelim
+      await this.productService.createUnlimitedVariants('NPL', 'Nepal');
+      return {
+        success: true,
+        message: 'Successfully created unlimited variants for Nepal',
+      };
+    } catch (error) {
+      this.logger.error('Failed to create unlimited variants:', error);
+      throw new InternalServerErrorException(
+        'Failed to create unlimited variants: ' + error.message,
+      );
+    }
+  } */
+
+  @Post('create-unlimited-variants-bulk')
+  async createUnlimitedVariantsBulk(
+    @Query('batchSize') batchSize: number = 5, // Aynı anda işlenecek ülke sayısı
+    @Query('limit') limit?: number,
+    @Query('startIndex') startIndex?: number,
+  ) {
+    try {
+      const availableCountries =
+        await this.productService.getAvailableCountries();
+
+      const countriesToProcess =
+        limit && startIndex !== undefined
+          ? availableCountries.slice(startIndex, startIndex + limit)
+          : availableCountries;
+
+      const results = [];
+
+      // Ülkeleri batch'lere böl
+      for (let i = 0; i < countriesToProcess.length; i += batchSize) {
+        const batch = countriesToProcess.slice(i, i + batchSize);
+
+        // Her batch'i paralel işle
+        const batchResults = await Promise.all(
+          batch.map(async (country) => {
+            try {
+              await this.productService.createUnlimitedVariants(
+                country.alpha3,
+                country.name,
+              );
+
+              return {
+                country: country.alpha3,
+                name: country.name,
+                status: 'success',
+              };
+            } catch (error) {
+              return {
+                country: country.alpha3,
+                name: country.name,
+                status: 'failed',
+                error: error.message,
+              };
+            }
+          }),
+        );
+
+        results.push(...batchResults);
+
+        // Her batch arasında kısa bir bekleme
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+
+      return {
+        success: true,
+        totalProcessed: results.length,
+        successCount: results.filter((r) => r.status === 'success').length,
+        failureCount: results.filter((r) => r.status === 'failed').length,
+        results,
+      };
+    } catch (error) {
+      this.logger.error('Failed to create unlimited variants:', error);
+      throw new InternalServerErrorException(
+        'Failed to create unlimited variants: ' + error.message,
+      );
+    }
+  }
+
+  @Post('create-missing-unlimited-variants')
+  async createMissingUnlimitedVariants(
+    @Query('batchSize') batchSize: number = 10,
+    @Query('limit') limit?: number,
+    @Query('startIndex') startIndex?: number,
+  ) {
+    try {
+      const availableCountries =
+        await this.productService.getAvailableCountries();
+
+      const countriesToProcess =
+        limit && startIndex !== undefined
+          ? availableCountries.slice(startIndex, startIndex + limit)
+          : availableCountries;
+
+      const results = [];
+      const summary = {
+        totalCountries: countriesToProcess.length,
+        processedCount: 0,
+        countriesWithAllVariants: 0,
+        countriesWithMissingVariants: 0,
+        failedCountries: 0,
+        createdPlanTypes: 0,
+        failedPlanTypes: 0,
+      };
+
+      for (let i = 0; i < countriesToProcess.length; i += batchSize) {
+        const batch = countriesToProcess.slice(i, i + batchSize);
+
+        const batchResults = await Promise.all(
+          batch.map(async (country) => {
+            try {
+              const result =
+                await this.productService.createMissingUnlimitedVariants(
+                  country.alpha3,
+                  country.name,
+                );
+
+              summary.processedCount++;
+
+              if (result.status === 'complete') {
+                summary.countriesWithAllVariants++;
+              } else if (result.status === 'created') {
+                summary.countriesWithMissingVariants++;
+                summary.createdPlanTypes += result.createdCount || 0;
+                summary.failedPlanTypes += result.failedCount || 0;
+              }
+
+              return {
+                country: country.alpha3,
+                name: country.name,
+                ...result,
+              };
+            } catch (error) {
+              summary.processedCount++;
+              summary.failedCountries++;
+
+              return {
+                country: country.alpha3,
+                name: country.name,
+                status: 'failed',
+                error: error.message,
+              };
+            }
+          }),
+        );
+
+        results.push(...batchResults);
+
+        // Her batch arasında rate limiting için bekle
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+
+        // Her batch sonrası log
+        this.logger.log(
+          `Processed batch ${Math.floor(i / batchSize) + 1} of ${Math.ceil(countriesToProcess.length / batchSize)}`,
+        );
+      }
+
+      return {
+        success: true,
+        summary,
+        results,
+      };
+    } catch (error) {
+      this.logger.error('Failed to create unlimited variants:', error);
+      throw new InternalServerErrorException(
+        'Failed to create unlimited variants: ' + error.message,
+      );
+    }
+  }
+
+  @Post('create-local-unlimited-plans')
+  async createLocalUnlimitedPlans(@Body('countryCode') countryCode?: string) {
+    try {
+      return {
+        success: true,
+        countryCode,
+        results:
+          await this.productService.createLocalUnlimitedPlans(countryCode),
+      };
+    } catch (error) {
+      throw new InternalServerErrorException(
+        `Failed to create local unlimited plans: ${error.message}`,
+      );
+    }
   }
 }

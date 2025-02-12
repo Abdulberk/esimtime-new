@@ -11,7 +11,12 @@ import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from 'src/database/database.service';
 import { CreateProductTemplateDTO } from './dto/create-product.dto';
 import axios from 'axios';
-import { Prisma, ProductTemplate, TemplateGroup } from '@prisma/client';
+import {
+  MayaProduct,
+  Prisma,
+  ProductTemplate,
+  TemplateGroup,
+} from '@prisma/client';
 import {
   regionDetails,
   RegionType,
@@ -25,6 +30,194 @@ import { adjustPrice } from './utils/helper-functions';
 import { Validity } from './dto/filter-products.dto';
 import { countries, initializeCountries } from './utils/countries.util';
 import { RedisPrefixEnum } from '@app/common/redis/enums/redis-prefix.enum';
+import {
+  FilterStepCounts,
+  REGION_MAPPINGS,
+  UnlimitedSyncRequest,
+  UnlimitedSyncResult,
+  UnlimitedSyncSummary,
+} from './types/unlimited-sync.types';
+
+const UNLIMITED_POLICIES = {
+  LITE: {
+    id: 31,
+    name: '2GB per Day, then 1Mbps',
+    dailyQuotaGB: 2,
+  },
+  STANDARD: {
+    id: 23,
+    name: '3GB per Day, then 1Mbps',
+    dailyQuotaGB: 3,
+  },
+  MAX: {
+    id: 22,
+    name: '5GB per Day, then 1Mbps',
+    dailyQuotaGB: 5,
+  },
+} as const;
+
+export const REGION_CONFIG = {
+  Europe: {
+    name: 'Europe',
+    standardizedName: 'europe',
+    countries: [
+      'AND',
+      'AUT',
+      'BEL',
+      'BGR',
+      'HRV',
+      'CYP',
+      'CZE',
+      'DNK',
+      'EST',
+      'FRO',
+      'FIN',
+      'FRA',
+      'DEU',
+      'GRC',
+      'HUN',
+      'ISL',
+      'IRL',
+      'ITA',
+      'LVA',
+      'LIE',
+      'LTU',
+      'LUX',
+      'MLT',
+      'NLD',
+      'NOR',
+      'POL',
+      'PRT',
+      'ROU',
+      'SMR',
+      'SVK',
+      'SVN',
+      'ESP',
+      'SWE',
+      'CHE',
+      'UKR',
+    ],
+  },
+  Asia: {
+    name: 'Asia',
+    standardizedName: 'asia',
+    countries: [
+      'AUS',
+      'CHN',
+      'HKG',
+      'IDN',
+      'MAC',
+      'MYS',
+      'NZL',
+      'PHL',
+      'SGP',
+      'TWN',
+      'THA',
+      'VNM',
+    ],
+  },
+  'Middle East': {
+    name: 'Middle East',
+    standardizedName: 'middle_east',
+    countries: ['EGY', 'IRQ', 'JOR', 'KWT', 'OMN', 'QAT', 'SAU', 'TUR'],
+  },
+  Caucasus: {
+    name: 'Caucasus',
+    standardizedName: 'caucasus',
+    countries: ['ARM', 'AZE', 'GEO', 'KAZ', 'KGZ', 'UZB'],
+  },
+  Balkans: {
+    name: 'Balkans',
+    standardizedName: 'balkans',
+    countries: ['ALB', 'BIH', 'BGR', 'HRV', 'GRC', 'XKX', 'MKD', 'MNE', 'SRB'],
+  },
+  'Latin America': {
+    name: 'Latin America',
+    standardizedName: 'latam',
+    countries: [
+      'ARG',
+      'BOL',
+      'ECU',
+      'NIC',
+      'SLV',
+      'PAN',
+      'BRA',
+      'GTM',
+      'PRY',
+      'HND',
+      'PER',
+      'CRI',
+      'MEX',
+      'CHL',
+      'COL',
+      'URY',
+      'USA',
+      'CAN',
+      'VEN',
+    ],
+  },
+  Oceania: {
+    name: 'Oceania',
+    standardizedName: 'oceania',
+    countries: ['AUS', 'NZL'],
+  },
+  Caribbean: {
+    name: 'Caribbean',
+    standardizedName: 'caribbean',
+    countries: [
+      'AIA',
+      'ATG',
+      'BHS',
+      'BRB',
+      'VGB',
+      'CYM',
+      'DMA',
+      'DOM',
+      'GRD',
+      'JAM',
+      'MSR',
+      'PRI',
+      'KNA',
+      'LCA',
+      'VCT',
+      'TCA',
+      'VIR',
+      'CUW',
+      'ANT',
+      'SXM',
+      'MAF',
+      'BLM',
+    ],
+  },
+} as const;
+
+const UNLIMITED_VARIANTS = {
+  LITE: {
+    id: 31,
+    name: '2GB per Day, then 1Mbps',
+    dailyQuotaGB: 2,
+    suffix: 'LITE',
+  },
+  STANDARD: {
+    id: 23,
+    name: '3GB per Day, then 1Mbps',
+    dailyQuotaGB: 3,
+    suffix: 'STANDARD',
+  },
+  MAX: {
+    id: 22,
+    name: '5GB per Day, then 1Mbps',
+    dailyQuotaGB: 5,
+    suffix: 'MAX',
+  },
+} as const;
+
+const VALIDITY_OPTIONS = [
+  { days: 5, validityDays: 6 },
+  { days: 10, validityDays: 11 },
+  { days: 15, validityDays: 16 },
+  { days: 30, validityDays: 31 },
+] as const;
 
 export interface CountryOption {
   name: string;
@@ -37,6 +230,21 @@ export interface CountryWithPrice extends CountryOption {
   planCount: number;
 }
 
+interface CreateMayaPlanTypeParams {
+  name: string;
+  dataQuotaMb: number;
+  validityDays: number;
+  countries: string[];
+  policyId: number;
+  policyName: string;
+}
+
+interface GetMayaProductParams {
+  region: string;
+  validityDays: number;
+  countries: string[];
+}
+
 export interface ProductTemplateSummary {
   id: number;
   templateName: string;
@@ -45,6 +253,12 @@ export interface ProductTemplateSummary {
   validityDays: number;
   maxDataAllowance: number;
   slug: string;
+}
+
+interface LocalUnlimitedPlan {
+  countryCode: string; // ISO3 (örn: "LVA")
+  countryName: string; // Display name (örn: "Latvia")
+  countryAlpha2: string; // ISO2 (örn: "LV")
 }
 
 @Injectable()
@@ -1247,6 +1461,577 @@ export class ProductService {
       }
       throw new InternalServerErrorException(
         'Failed to retrieve country details and plans',
+      );
+    }
+  }
+
+  async createUnlimitedVariants(countryCode: string, countryName: string) {
+    const validityOptions = [
+      { days: 5, validityDays: 6 },
+      { days: 10, validityDays: 11 },
+      { days: 15, validityDays: 16 },
+      { days: 30, validityDays: 31 },
+    ];
+
+    const UNLIMITED_POLICIES = {
+      LITE: {
+        policyId: 31,
+        dailyQuotaGB: 2,
+        policyName: '2GB per Day, then 1Mbps',
+      },
+      STANDARD: {
+        policyId: 23,
+        dailyQuotaGB: 3,
+        policyName: '3GB per Day, then 1Mbps',
+      },
+      MAX: {
+        policyId: 22,
+        dailyQuotaGB: 5,
+        policyName: '5GB per Day, then 1Mbps',
+      },
+    } as const;
+
+    const headers = {
+      Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+      'Content-Type': 'application/json',
+    };
+
+    for (const [variant, policy] of Object.entries(UNLIMITED_POLICIES)) {
+      for (const validity of validityOptions) {
+        const dataQuotaMb = policy.dailyQuotaGB * 1000 * validity.days;
+        const planTypeName = `${countryName} Unlimited ${variant} - ${validity.days} Days`;
+
+        try {
+          this.logger.log(`Creating plan type: ${planTypeName}`);
+
+          const response = await axios.post(
+            'https://api.maya.net/connectivity/v1/plan-type',
+            {
+              name: planTypeName,
+              policy_id: policy.policyId,
+              data_quota_mb: dataQuotaMb,
+              validity_days: validity.validityDays,
+              countries_enabled: [countryCode],
+            },
+            { headers },
+          );
+
+          if (response.status !== 201) {
+            throw new Error(
+              `Failed to create plan type in Maya: ${response.data.message}`,
+            );
+          }
+
+          const planTypeData = response.data.plan_type;
+
+          const newPlanType = await this.databaseService.prisma.planType.create(
+            {
+              data: {
+                id: planTypeData.uid,
+                name: planTypeData.name,
+                dataQuotaMb: planTypeData.data_quota_mb,
+                validityDays: planTypeData.validity_days,
+                countries: [countryCode],
+                policyId: policy.policyId,
+                policyName: policy.policyName,
+                uid: planTypeData.uid,
+              },
+            },
+          );
+
+          this.logger.log(
+            `Successfully created plan type: ${planTypeName} with UID: ${planTypeData.uid}`,
+          );
+        } catch (error) {
+          this.logger.error(`Failed to create plan type: ${planTypeName}`, {
+            error: error.message,
+            stack: error.stack,
+            countryCode,
+            variant,
+            validity: validity.days,
+          });
+        }
+      }
+    }
+  }
+
+  async createMissingUnlimitedVariants(
+    countryCode: string,
+    countryName: string,
+  ) {
+    try {
+      // Mevcut unlimited planları kontrol et
+      const existingPlanTypes =
+        await this.databaseService.prisma.planType.findMany({
+          where: {
+            AND: [
+              { countries: { equals: [countryCode] } },
+              {
+                policyId: {
+                  in: Object.values(UNLIMITED_POLICIES).map((p) => p.id),
+                },
+              },
+            ],
+          },
+        });
+
+      // Hangi policy'ler eksik belirle
+      const existingPolicyIds = new Set(
+        existingPlanTypes.map((p) => p.policyId),
+      );
+      const missingPolicies = Object.entries(UNLIMITED_POLICIES).filter(
+        ([_, policy]) => !existingPolicyIds.has(policy.id),
+      );
+
+      if (missingPolicies.length === 0) {
+        return {
+          status: 'complete',
+          message: `${countryName} has all unlimited variants`,
+          existingPolicies: Array.from(existingPolicyIds)
+            .map(
+              (id) =>
+                Object.entries(UNLIMITED_POLICIES).find(
+                  ([_, p]) => p.id === id,
+                )?.[0],
+            )
+            .filter(Boolean),
+        };
+      }
+
+      const results = {
+        created: [] as any[],
+        failed: [] as any[],
+      };
+
+      // Her eksik policy için plan typeları oluştur
+      for (const [variant, policy] of missingPolicies) {
+        for (const validity of VALIDITY_OPTIONS) {
+          const dataQuotaMb = policy.dailyQuotaGB * 1000 * validity.days;
+          const planTypeName = `${countryName} Unlimited ${variant} - ${validity.days} Days`;
+
+          try {
+            this.logger.log(`Creating plan type: ${planTypeName}`);
+
+            // Maya'da plan type oluştur
+            const planTypeResponse = await axios.post(
+              'https://api.maya.net/connectivity/v1/plan-type',
+              {
+                name: planTypeName,
+                policy_id: policy.id,
+                data_quota_mb: dataQuotaMb,
+                validity_days: validity.validityDays,
+                countries_enabled: [countryCode],
+              },
+              {
+                headers: {
+                  Authorization:
+                    this.configService.get<string>('MAYA_AUTH_TOKEN'),
+                  'Content-Type': 'application/json',
+                },
+              },
+            );
+
+            const planTypeData = planTypeResponse.data.plan_type;
+
+            // DB'de plan type oluştur
+            const newPlanType =
+              await this.databaseService.prisma.planType.create({
+                data: {
+                  id: planTypeData.uid,
+                  name: planTypeData.name,
+                  dataQuotaMb: planTypeData.data_quota_mb,
+                  validityDays: planTypeData.validity_days,
+                  countries: [countryCode],
+                  policyId: policy.id,
+                  policyName: policy.name,
+                  uid: planTypeData.uid,
+                },
+              });
+
+            results.created.push({
+              variant,
+              validity: validity.days,
+              planTypeId: newPlanType.id,
+            });
+          } catch (error) {
+            this.logger.error(
+              `Failed to create plan type: ${planTypeName}`,
+              error,
+            );
+
+            results.failed.push({
+              variant,
+              validity: validity.days,
+              error: error.message,
+            });
+          }
+
+          // Rate limiting için kısa bekleme
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+      }
+
+      return {
+        status: 'created',
+        message: `Created missing unlimited variants for ${countryName}`,
+        existingPolicies: Array.from(existingPolicyIds)
+          .map(
+            (id) =>
+              Object.entries(UNLIMITED_POLICIES).find(
+                ([_, p]) => p.id === id,
+              )?.[0],
+          )
+          .filter(Boolean),
+        createdCount: results.created.length,
+        failedCount: results.failed.length,
+        details: {
+          created: results.created,
+          failed: results.failed,
+        },
+      };
+    } catch (error) {
+      this.logger.error(`Failed to process country ${countryName}:`, error);
+      throw error;
+    }
+  }
+
+  private async createMayaPlanType(params: CreateMayaPlanTypeParams) {
+    const response = await axios.post(
+      'https://api.maya.net/connectivity/v1/plan-type',
+      {
+        name: params.name,
+        data_quota_mb: params.dataQuotaMb,
+        validity_days: params.validityDays,
+        countries_enabled: params.countries,
+        policy_id: params.policyId,
+      },
+      {
+        headers: {
+          Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+          'Content-Type': 'application/json',
+        },
+      },
+    );
+
+    if (response.status !== 201) {
+      throw new Error(
+        `Failed to create plan type in Maya: ${response.data.message}`,
+      );
+    }
+
+    return response.data.plan_type;
+  }
+
+  private async getMayaProduct(
+    params: GetMayaProductParams,
+  ): Promise<MayaProduct | null> {
+    const mayaProducts = await this.databaseService.prisma.mayaProduct.findMany(
+      {
+        where: {
+          AND: [
+            { duration_days: params.validityDays },
+            { plan_type: 'REGIONAL' },
+            { region: params.region },
+          ],
+        },
+      },
+    );
+
+    return (
+      mayaProducts.find((product) => {
+        const productCountries = Array.isArray(product.countries_enabled)
+          ? product.countries_enabled
+          : JSON.parse(product.countries_enabled as string);
+
+        return (
+          JSON.stringify(productCountries.sort()) ===
+          JSON.stringify(params.countries.sort())
+        );
+      }) || null
+    );
+  }
+
+  async createOrUpdateUnlimitedPlans(regionKey: keyof typeof REGION_CONFIG) {
+    const region = REGION_CONFIG[regionKey];
+    const results = [];
+
+    for (const validity of VALIDITY_OPTIONS) {
+      for (const [variantKey, variant] of Object.entries(UNLIMITED_VARIANTS)) {
+        // Plan Type adını bloğun dışında oluştur
+        const planTypeName = `${region.name} Unlimited ${variant.suffix} - ${validity.days} Days`;
+
+        try {
+          // Data quota hesapla
+          const dataQuotaMb = variant.dailyQuotaGB * 1000 * validity.days;
+
+          // Maya'da plan type oluştur/güncelle
+          const planTypeResponse = await this.createMayaPlanType({
+            name: planTypeName,
+            dataQuotaMb,
+            validityDays: validity.validityDays,
+            countries: [...region.countries],
+            policyId: variant.id,
+            policyName: variant.name,
+          });
+
+          // Maya'dan fiyat bilgisini al
+          const mayaProduct = await this.getMayaProduct({
+            region: region.name,
+            validityDays: validity.days,
+            countries: [...region.countries],
+          });
+
+          if (!mayaProduct) {
+            throw new Error(`No Maya product found for ${planTypeName}`);
+          }
+
+          // Product Template oluştur/güncelle
+          const template =
+            await this.databaseService.prisma.productTemplate.upsert({
+              where: {
+                planTypeId: planTypeResponse.uid,
+              },
+              update: {
+                templateName: planTypeName,
+                region: region.standardizedName,
+                validCountry: [...region.countries],
+                trafficPolicyId: variant.id,
+                trafficPolicyName: variant.name,
+                maxDataAllowance: dataQuotaMb,
+                validityDays: validity.validityDays,
+                price: Number(mayaProduct.price) * 1.03,
+                templateGroup: 'REGIONAL',
+                primaryImageUrl:
+                  await this.s3Service.getRandomImageFromFolder(
+                    'product/covers/',
+                  ),
+                inShowCase: true,
+              },
+              create: {
+                templateName: planTypeName,
+                region: region.standardizedName,
+                validCountry: [...region.countries],
+                trafficPolicyId: variant.id,
+                trafficPolicyName: variant.name,
+                maxDataAllowance: dataQuotaMb,
+                validityDays: validity.validityDays,
+                price: Number(mayaProduct.price) * 1.03,
+                slug: await this.generateUniqueSlug(planTypeName),
+                planTypeId: planTypeResponse.uid,
+                templateGroup: 'REGIONAL',
+                primaryImageUrl:
+                  await this.s3Service.getRandomImageFromFolder(
+                    'product/covers/',
+                  ),
+                inShowCase: true,
+              },
+            });
+
+          results.push({
+            planTypeName,
+            variant: variantKey,
+            validity: validity.days,
+            status: 'success',
+            templateId: template.id,
+          });
+        } catch (error) {
+          this.logger.error(
+            `Failed to create/update plan: ${planTypeName}`,
+            error,
+          );
+          results.push({
+            planTypeName,
+            variant: variantKey,
+            validity: validity.days,
+            status: 'failed',
+            error: error.message,
+          });
+        }
+      }
+    }
+
+    return results;
+  }
+
+  async createAllUnlimitedPlans() {
+    const results = {};
+
+    for (const regionKey of Object.keys(REGION_CONFIG)) {
+      try {
+        results[regionKey] = await this.createOrUpdateUnlimitedPlans(
+          regionKey as keyof typeof REGION_CONFIG,
+        );
+      } catch (error) {
+        this.logger.error(
+          `Failed to create unlimited plans for ${regionKey}:`,
+          error,
+        );
+        results[regionKey] = { error: error.message };
+      }
+    }
+
+    return results;
+  }
+
+  async createLocalUnlimitedPlans(countryCode?: string) {
+    try {
+      const countries = await this.getAvailableCountries();
+      let localPlans: LocalUnlimitedPlan[] = [];
+
+      if (countryCode) {
+        const country = countries.find(
+          (c) => c.alpha3 === countryCode.toUpperCase(),
+        );
+        if (!country) {
+          throw new NotFoundException(`Country not found: ${countryCode}`);
+        }
+        localPlans = [
+          {
+            countryCode: country.alpha3,
+            countryName: country.name,
+            countryAlpha2: country.alpha2,
+          },
+        ];
+      } else {
+        localPlans = countries.map((country) => ({
+          countryCode: country.alpha3,
+          countryName: country.name,
+          countryAlpha2: country.alpha2,
+        }));
+      }
+
+      const results = [];
+
+      for (const plan of localPlans) {
+        for (const validity of VALIDITY_OPTIONS) {
+          for (const [variantKey, variant] of Object.entries(
+            UNLIMITED_VARIANTS,
+          )) {
+            const planTypeName = `${plan.countryName} Unlimited ${variant.suffix} - ${validity.days} Days`;
+
+            try {
+              const dataQuotaMb = variant.dailyQuotaGB * 1000 * validity.days;
+
+              // Maya'da plan type oluştur
+              const mayaPlanType = await this.createMayaPlanType({
+                name: planTypeName,
+                dataQuotaMb,
+                validityDays: validity.validityDays,
+                countries: [plan.countryCode],
+                policyId: variant.id,
+                policyName: variant.name,
+              });
+
+              // Veritabanında PlanType oluştur
+              const planType =
+                await this.databaseService.prisma.planType.create({
+                  data: {
+                    id: mayaPlanType.uid,
+                    name: planTypeName,
+                    dataQuotaMb: dataQuotaMb,
+                    validityDays: validity.validityDays,
+                    countries: [plan.countryCode],
+                    policyId: variant.id,
+                    policyName: variant.name,
+                    uid: mayaPlanType.uid,
+                  },
+                });
+
+              // Maya'dan local product'ı al
+              const mayaProduct = await this.databaseService.prisma.mayaProduct.findFirst({
+                where: {
+                  AND: [
+                    { duration_days: validity.days },
+                    { plan_type: 'LOCAL' },
+                    { country_iso3: plan.countryCode },
+                    { unlimited_data: true } // Bu kontrolü ekleyelim
+                  ]
+                },
+                orderBy: {
+                  price: 'desc' // En yüksek fiyatlı olanı alalım
+                }
+              });
+
+              if (!mayaProduct) {
+                throw new Error(
+                  `No Maya product found for ${plan.countryName}`,
+                );
+              }
+
+              // Product Template oluştur/güncelle
+              const template =
+                await this.databaseService.prisma.productTemplate.upsert({
+                  where: {
+                    planTypeId: planType.id,
+                  },
+                  update: {
+                    templateName: planTypeName,
+                    region: plan.countryAlpha2,
+                    validCountry: [plan.countryCode],
+                    trafficPolicyId: variant.id,
+                    trafficPolicyName: variant.name,
+                    maxDataAllowance: dataQuotaMb,
+                    validityDays: validity.validityDays,
+                    price: Number(mayaProduct.price) * 1.03,
+                    templateGroup: 'LOCAL',
+                    primaryImageUrl:
+                      await this.s3Service.getRandomImageFromFolder(
+                        'product/covers/',
+                      ),
+                    inShowCase: true,
+                  },
+                  create: {
+                    templateName: planTypeName,
+                    region: plan.countryAlpha2,
+                    validCountry: [plan.countryCode],
+                    trafficPolicyId: variant.id,
+                    trafficPolicyName: variant.name,
+                    maxDataAllowance: dataQuotaMb,
+                    validityDays: validity.validityDays,
+                    price: Number(mayaProduct.price) * 1.03,
+                    slug: await this.generateUniqueSlug(planTypeName),
+                    planTypeId: planType.id,
+                    templateGroup: 'LOCAL',
+                    primaryImageUrl:
+                      await this.s3Service.getRandomImageFromFolder(
+                        'product/covers/',
+                      ),
+                    inShowCase: true,
+                  },
+                });
+
+              results.push({
+                country: plan.countryName,
+                planTypeName,
+                variant: variantKey,
+                validity: validity.days,
+                status: 'success',
+                templateId: template.id,
+                planTypeId: planType.id,
+              });
+            } catch (error) {
+              this.logger.error(
+                `Failed to create local plan for ${plan.countryName}:`,
+                error,
+              );
+              results.push({
+                country: plan.countryName,
+                planTypeName,
+                variant: variantKey,
+                validity: validity.days,
+                status: 'failed',
+                error: error.message,
+              });
+            }
+          }
+        }
+      }
+
+      return results;
+    } catch (error) {
+      this.logger.error('Failed to create local unlimited plans:', error);
+      throw new InternalServerErrorException(
+        'Failed to create local unlimited plans: ' + error.message,
       );
     }
   }
