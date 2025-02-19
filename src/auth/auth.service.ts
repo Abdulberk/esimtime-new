@@ -232,7 +232,7 @@ export class AuthService {
       if (user) {
         const resetPasswordToken = await this.generateResetToken(user);
 
-        const resetUrl = `${this.configService.get<string>('FRONTEND_URL')}/reset-password?token=${resetPasswordToken}`;
+        const resetUrl = `${this.configService.get<string>('FRONTEND_URL')}/dashboard/reset-password?token=${resetPasswordToken}`;
         const notificationPayload: NotificationPayloadDto = {
           recipient: user.email,
           message: EMAIL_MESSAGES.RESET_PASSWORD,
