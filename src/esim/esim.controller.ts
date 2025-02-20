@@ -7,6 +7,7 @@ import {
   Delete,
   Param,
   Req,
+  Patch,
 } from '@nestjs/common';
 import { EsimService } from './esim.service';
 import { CreateEsimDto } from './dto/create-esim.dto';
@@ -16,6 +17,7 @@ import { RoleGuard } from 'src/auth/guards/role.guard';
 import { Roles } from 'src/auth/decorators/role.decorator';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { FindEsimByIccidDto } from './dto/find-by-iccid.dto';
+import { UpdateEsimDto } from './dto/update-esim.dto';
 @Controller('esim')
 export class EsimController {
   constructor(private readonly esimService: EsimService) {}
@@ -50,5 +52,17 @@ export class EsimController {
   async listMyEsims(@Req() req: any) {
     const userId = req.user.sub;
     return this.esimService.getMyEsims(userId);
+  }
+
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.USER, Role.ADMIN)
+  @Patch(':iccid/update')
+  async updateEsim(
+    @Param('iccid') iccid: string,
+    @Body() updateEsimDto: UpdateEsimDto,
+    @Req() req: any,
+  ) {
+    const userId = req.user.sub;
+    return this.esimService.updateEsim(iccid, updateEsimDto, userId);
   }
 }

@@ -1938,19 +1938,20 @@ export class ProductService {
                 });
 
               // Maya'dan local product'ı al
-              const mayaProduct = await this.databaseService.prisma.mayaProduct.findFirst({
-                where: {
-                  AND: [
-                    { duration_days: validity.days },
-                    { plan_type: 'LOCAL' },
-                    { country_iso3: plan.countryCode },
-                    { unlimited_data: true } // Bu kontrolü ekleyelim
-                  ]
-                },
-                orderBy: {
-                  price: 'desc' // En yüksek fiyatlı olanı alalım
-                }
-              });
+              const mayaProduct =
+                await this.databaseService.prisma.mayaProduct.findFirst({
+                  where: {
+                    AND: [
+                      { duration_days: validity.days },
+                      { plan_type: 'LOCAL' },
+                      { country_iso3: plan.countryCode },
+                      { unlimited_data: true }, // Bu kontrolü ekleyelim
+                    ],
+                  },
+                  orderBy: {
+                    price: 'desc', // En yüksek fiyatlı olanı alalım
+                  },
+                });
 
               if (!mayaProduct) {
                 throw new Error(

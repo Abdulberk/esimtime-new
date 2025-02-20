@@ -8,13 +8,15 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import axios from 'axios';
+import axios, { AxiosResponse } from 'axios';
 import { ConfigService } from '@nestjs/config';
 import { CreateEsimDto } from './dto/create-esim.dto';
 import { SendSMSDto } from './dto/send-sms.dto';
 import { DatabaseService } from 'src/database/database.service';
-import { Esim } from '@prisma/client';
+import { Esim, EsimNetworkStatus } from '@prisma/client';
 import { PrismaClientKnownRequestError } from '@prisma/client/runtime/library';
+import { UpdateEsimDto } from './dto/update-esim.dto';
+import { MayaResponse } from './interfaces/maya-response.interface';
 
 @Injectable()
 export class EsimService {
@@ -239,6 +241,131 @@ export class EsimService {
       throw new HttpException(
         `Failed to delete eSIM: ${developerMessage}`,
         status,
+      );
+    }
+  }
+
+  async updateEsim(
+    iccid: string,
+    updateEsimDto: UpdateEsimDto,
+    userId: number,
+  ) {
+    return await this.databaseService.prisma.$transaction(
+      async (prisma) => {
+        try {
+          const esim = await prisma.esim.findFirst({
+            where: { iccid, userId },
+          });
+
+          if (!esim) {
+            throw new UnauthorizedException('eSIM not found or unauthorized');
+          }
+
+          let mayaResponse: AxiosResponse<MayaResponse>;
+          try {
+            mayaResponse = await axios.patch(
+              `https://api.maya.net/connectivity/v1/esim/${iccid}`,
+              updateEsimDto,
+              {
+                headers: {
+                  Authorization:
+                    this.configService.get<string>('MAYA_AUTH_TOKEN'),
+                  'Content-Type': 'application/json',
+                },
+              },
+            );
+          } catch (apiError) {
+            throw new HttpException(
+              `Maya API update failed: ${apiError.response?.data?.developer_message || apiError.message}`,
+              apiError.response?.status || HttpStatus.INTERNAL_SERVER_ERROR,
+            );
+          }
+
+          if (mayaResponse.data.result !== 1) {
+            throw new HttpException(
+              'Maya API update was not successful',
+              HttpStatus.BAD_REQUEST,
+            );
+          }
+
+          const updatedEsim = await prisma.esim.update({
+            where: { iccid },
+            data: {
+              networkStatus:
+                updateEsimDto.network_status === 'enabled'
+                  ? EsimNetworkStatus.ENABLED
+                  : EsimNetworkStatus.DISABLED,
+              tag: updateEsimDto.tag,
+
+              updatedAt: new Date(),
+            },
+          });
+
+          return {
+            success: true,
+            message: 'eSIM updated successfully',
+            esim: updatedEsim,
+            mayaRequestId: mayaResponse.data.request_id,
+          };
+        } catch (error) {
+          this.logger.error(`eSIM update failed for ${iccid}`, {
+            error: error.message,
+            userId,
+            dto: updateEsimDto,
+          });
+          throw error;
+        }
+      },
+      {
+        timeout: 10000,
+      },
+    );
+  }
+
+  async verifyEsimSync(iccid: string): Promise<{
+    isInSync: boolean;
+    mayaData?: any;
+    dbData?: any;
+  }> {
+    try {
+      const mayaResponse = await axios.get(
+        `https://api.maya.net/connectivity/v1/esim/${iccid}`,
+        {
+          headers: {
+            Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+
+      const mayaEsim = mayaResponse.data;
+
+      const dbEsim = await this.databaseService.prisma.esim.findUnique({
+        where: { iccid },
+      });
+
+      if (!dbEsim) {
+        return {
+          isInSync: false,
+          mayaData: mayaEsim,
+          dbData: null,
+        };
+      }
+
+      const isInSync =
+        mayaEsim.network_status.toLowerCase() ===
+          dbEsim.networkStatus.toLowerCase() && mayaEsim.tag === dbEsim.tag;
+
+      return {
+        isInSync,
+        mayaData: mayaEsim,
+        dbData: dbEsim,
+      };
+    } catch (error) {
+      this.logger.error(`Failed to verify eSIM sync for ${iccid}`, error);
+      throw new HttpException(
+        'Failed to verify eSIM synchronization',
+        HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
   }
