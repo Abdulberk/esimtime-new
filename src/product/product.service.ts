@@ -37,6 +37,53 @@ import {
   UnlimitedSyncResult,
   UnlimitedSyncSummary,
 } from './types/unlimited-sync.types';
+import * as XLSX from 'xlsx';
+
+const UNLIMITED_DAILY_QUOTA = {
+  standard: 3,
+  max: 5,
+};
+
+const VALIDITY_OFFSET: Record<number, number> = {
+  5: 6, // 5 günlük => validityDays=6
+  10: 11, // 10 günlük => 11
+  15: 16, // 15 günlük => 16
+  30: 31, // 30 günlük => 31
+};
+
+const UNLIMITED_POLICY_STANDARD = 23; // 3GB per day
+const UNLIMITED_POLICY_MAX = 22; // 5GB per day
+
+const DATA_POLICY_MAP: Record<number, number> = {
+  1: 14, // 1GB => policyId=14 (Maximum Data 1GB)
+  3: 12, // 3GB => policyId=12
+  5: 11, // 5GB => policyId=11
+  10: 9, // 10GB => policyId=9
+  20: 7, // 20GB => policyId=7
+  40: 1,
+};
+
+const REGION_DISPLAY_MAP: Record<string, string> = {
+  Europe: 'Europe',
+  Asia: 'Asia',
+  'Middle East': 'Middle East',
+  Latam: 'South America',
+  Caribbean: 'Caribbean',
+  Oceania: 'South Pacific',
+  Balkans: 'Southern Europe',
+  Caucasus: 'Caucasus',
+};
+
+const REGION_DB_MAP: Record<string, string> = {
+  Europe: 'europe',
+  Asia: 'asia',
+  'Middle East': 'middle_east',
+  Latam: 'latam',
+  Caribbean: 'caribbean',
+  Oceania: 'oceania',
+  Balkans: 'balkans',
+  Caucasus: 'caucasus',
+};
 
 const UNLIMITED_POLICIES = {
   LITE: {
@@ -55,6 +102,36 @@ const UNLIMITED_POLICIES = {
     dailyQuotaGB: 5,
   },
 } as const;
+
+const UNLIMITED_POLICIES_NEW: Record<
+  'standard' | 'max',
+  { policyId: number; dailyQuotaGB: number }
+> = {
+  standard: { policyId: 23, dailyQuotaGB: 3 },
+  max: { policyId: 22, dailyQuotaGB: 5 },
+};
+
+const DAY_ADJUSTMENT: Record<number, number> = {
+  5: -1,
+  10: 0,
+  15: 1,
+  30: 2,
+};
+
+const SIZE_COLUMNS: { sizeGB: number; header: string }[] = [
+  { sizeGB: 1, header: '1 gb' },
+  { sizeGB: 3, header: '3 gb' },
+  { sizeGB: 5, header: '5 gb' },
+  { sizeGB: 10, header: '10 gb' },
+  { sizeGB: 20, header: '20 gb' },
+  { sizeGB: 40, header: '40 gb' },
+];
+
+const UNLIMITED_LABELS: Record<string, string> = {
+  LITE: 'GO',
+  STANDARD: 'PLUS',
+  MAX: 'PRO',
+};
 
 export const REGION_CONFIG = {
   Europe: {
@@ -218,6 +295,13 @@ const VALIDITY_OPTIONS = [
   { days: 15, validityDays: 16 },
   { days: 30, validityDays: 31 },
 ] as const;
+
+const VALIDITY_MAP = {
+  5: 6,
+  10: 11,
+  15: 16,
+  30: 31,
+};
 
 export interface CountryOption {
   name: string;
@@ -831,7 +915,7 @@ export class ProductService {
     return 'Plan types saved successfully';
   }
 
-  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
+  // @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
   async syncProductTemplates() {
     this.logger.log('Starting product template sync...');
     try {
@@ -1937,7 +2021,6 @@ export class ProductService {
                   },
                 });
 
-              // Maya'dan local product'ı al
               const mayaProduct =
                 await this.databaseService.prisma.mayaProduct.findFirst({
                   where: {
@@ -1945,11 +2028,11 @@ export class ProductService {
                       { duration_days: validity.days },
                       { plan_type: 'LOCAL' },
                       { country_iso3: plan.countryCode },
-                      { unlimited_data: true }, // Bu kontrolü ekleyelim
+                      { unlimited_data: true },
                     ],
                   },
                   orderBy: {
-                    price: 'desc', // En yüksek fiyatlı olanı alalım
+                    price: 'desc',
                   },
                 });
 
@@ -2033,6 +2116,787 @@ export class ProductService {
       this.logger.error('Failed to create local unlimited plans:', error);
       throw new InternalServerErrorException(
         'Failed to create local unlimited plans: ' + error.message,
+      );
+    }
+  }
+
+  public async updateProductPricesFromXlsx(
+    filePath: string,
+    testCountries: string[] = [],
+  ): Promise<string> {
+    try {
+      // 1) XLSX dosyasını oku
+      this.logger.log(`Reading XLSX from: ${filePath}`);
+      const workbook = XLSX.readFile(filePath);
+      const sheetName = workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[sheetName];
+
+      // 2) Tüm satırları array olarak al
+      const rows = XLSX.utils.sheet_to_json<any[]>(worksheet, { header: 1 });
+      if (!rows || rows.length === 0) {
+        this.logger.warn('XLSX dosyası boş veya okunamadı');
+        return 'No data found in XLSX file';
+      }
+
+      // 3) İlk satır başlıklar (ör: [ 'Country', '1 Gb', '3 Gb', '5 Gb', ... ])
+      const rawHeaders = rows[0] as string[];
+      // Başlıkları trim + lowerCase yaparak normalize ediyoruz
+      const headers = rawHeaders.map((h) => (h || '').trim().toLowerCase());
+      this.logger.log(`Normalized Headers: ${JSON.stringify(headers)}`);
+
+      // İlgili sütun index'lerini bul
+      const countryIndex = headers.indexOf('country');
+      const gb1Index = headers.indexOf('1 gb');
+      const gb3Index = headers.indexOf('3 gb');
+      const gb5Index = headers.indexOf('5 gb');
+      const gb10Index = headers.indexOf('10 gb');
+      const gb20Index = headers.indexOf('20 gb');
+      const gb40Index = headers.indexOf('40 gb');
+
+      // priceMap: { 'Afghanistan': { '1gb': number, '3gb': number, ... }, ... }
+      const priceMap: Record<string, Record<string, number>> = {};
+
+      // 4) Başlık satırı dışındaki satırları dolaş
+      for (let i = 1; i < rows.length; i++) {
+        const row = rows[i];
+        if (!row || row.length === 0) continue;
+
+        // Ülke adını alırken, o hücrede trim yapıyoruz
+        const rawCountry = row[countryIndex];
+        if (!rawCountry) continue;
+        const countryName =
+          typeof rawCountry === 'string'
+            ? rawCountry.trim()
+            : String(rawCountry);
+
+        // Test modundaysak, sadece testCountries içinde yer alan ülkelere bakalım
+        if (testCountries.length > 0 && !testCountries.includes(countryName)) {
+          continue;
+        }
+
+        // Excel hücresini parse edecek yardımcı fonksiyon
+        const parseCell = (val: any): number => {
+          if (typeof val === 'number') return val;
+          if (typeof val === 'string') {
+            // "9,99" => "9.99"
+            return parseFloat(val.replace(',', '.'));
+          }
+          return 0;
+        };
+
+        priceMap[countryName] = {
+          '1gb': gb1Index >= 0 ? parseCell(row[gb1Index]) : 0,
+          '3gb': gb3Index >= 0 ? parseCell(row[gb3Index]) : 0,
+          '5gb': gb5Index >= 0 ? parseCell(row[gb5Index]) : 0,
+          '10gb': gb10Index >= 0 ? parseCell(row[gb10Index]) : 0,
+          '20gb': gb20Index >= 0 ? parseCell(row[gb20Index]) : 0,
+          '40gb': gb40Index >= 0 ? parseCell(row[gb40Index]) : 0,
+        };
+      }
+
+      // 5) Veritabanındaki ProductTemplate kayıtlarını al
+      const templates =
+        await this.databaseService.prisma.productTemplate.findMany();
+      let updatedCount = 0;
+
+      for (const template of templates) {
+        // 5.1) Ürünün hangi ülkeye ait olduğunu bulalım
+        const countryName = this.mapRegionToCountryName(
+          template.region,
+          template.validCountry,
+        );
+        if (!countryName) continue;
+
+        // priceMap'te bu ülke var mı?
+        const normalizedCountry = countryName.trim();
+        if (!priceMap[normalizedCountry]) continue;
+
+        // 5.2) maxDataAllowance -> 1gb/3gb/5gb/10gb/20gb/40gb
+        let gbKey = '';
+        switch (template.maxDataAllowance) {
+          case 1000:
+            gbKey = '1gb';
+            break;
+          case 3000:
+            gbKey = '3gb';
+            break;
+          case 5000:
+            gbKey = '5gb';
+            break;
+          case 10000:
+            gbKey = '10gb';
+            break;
+          case 20000:
+            gbKey = '20gb';
+            break;
+          case 40000:
+            gbKey = '40gb';
+            break;
+          default:
+            continue;
+        }
+
+        const baseline = priceMap[normalizedCountry][gbKey];
+        if (!baseline || baseline <= 0) continue;
+
+        // 5.3) validityDays => 5, 10, 15, 30 güne göre ±USD
+        let adjustment = 0;
+        if (template.validityDays === 6) {
+          adjustment = -1; // 5 günlük
+        } else if (template.validityDays === 11) {
+          adjustment = 0; // 10 günlük
+        } else if (template.validityDays === 16) {
+          adjustment = +1; // 15 günlük
+        } else if (template.validityDays === 31) {
+          adjustment = +2; // 30 günlük
+        } else {
+          continue;
+        }
+
+        let newPrice = baseline + adjustment;
+
+        // Sadece 1 GB dışındaki ürünler için ceil uygulayalım.
+        if (gbKey !== '1gb') {
+          newPrice = Math.ceil(newPrice);
+        }
+
+        // 5.4) Fiyatı güncelle
+        await this.databaseService.prisma.productTemplate.update({
+          where: { id: template.id },
+          data: { price: newPrice },
+        });
+
+        updatedCount++;
+      }
+
+      return `Prices updated successfully! Total updated: ${updatedCount}`;
+    } catch (error) {
+      this.logger.error('Failed to update prices from XLSX', error);
+      throw new InternalServerErrorException('Error updating product prices');
+    }
+  }
+
+  private mapRegionToCountryName(
+    region: string,
+    validCountry: string[],
+  ): string {
+    // region parametresi alpha-2 formatında ise
+    if (region) {
+      const nameFromAlpha2 = countries.getName(region.toUpperCase(), 'en');
+      if (nameFromAlpha2) {
+        return nameFromAlpha2;
+      }
+    }
+
+    // Eğer validCountry mevcutsa, örneğin ["{AFG}"] gibi
+    if (validCountry && validCountry.length > 0) {
+      const alpha3 = validCountry[0]
+        .replace('{', '')
+        .replace('}', '')
+        .toUpperCase();
+      const nameFromAlpha3 = countries.getName(alpha3, 'en');
+      if (nameFromAlpha3) {
+        return nameFromAlpha3;
+      }
+    }
+
+    return '';
+  }
+
+  async deleteUnlimitedRecords(): Promise<string> {
+    try {
+      const result =
+        await this.databaseService.prisma.productTemplate.deleteMany({
+          where: {
+            templateName: {
+              contains: 'unlimited',
+              mode: 'insensitive',
+            },
+          },
+        });
+      this.logger.log(`Deleted ${result.count} unlimited records.`);
+      return `Deleted ${result.count} unlimited records successfully.`;
+    } catch (error) {
+      this.logger.error('Error deleting unlimited records:', error);
+      throw new InternalServerErrorException(
+        'Failed to delete unlimited records.',
+      );
+    }
+  }
+
+  public async createOrUpdateUnlimitedTemplatesFromCsv(
+    filePath: string,
+    testCountries: string[] = [],
+  ): Promise<string> {
+    try {
+      this.logger.log(`Reading unlimited CSV from: ${filePath}`);
+      const workbook = XLSX.readFile(filePath);
+      const sheetName = workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[sheetName];
+      const rows = XLSX.utils.sheet_to_json<any[]>(worksheet, { header: 1 });
+
+      if (!rows || rows.length === 0) {
+        this.logger.warn('CSV dosyası boş veya okunamadı');
+        return 'No data found in CSV file';
+      }
+
+      const rawHeaders = rows[0] as string[];
+      let headers = rawHeaders.map((h) => (h || '').trim().toLowerCase());
+      headers = headers.map((h) => h.replace('standart', 'standard'));
+      this.logger.log(`CSV Headers (normalized): ${JSON.stringify(headers)}`);
+
+      const iso3Index = headers.indexOf('iso3');
+      const iso2Index = headers.indexOf('iso2');
+      const countryIndex = headers.indexOf('country');
+      if (iso3Index === -1 || iso2Index === -1 || countryIndex === -1) {
+        throw new Error('Missing required columns: iso3, iso2, country');
+      }
+
+      const testSet = new Set(testCountries.map((c) => c.trim().toLowerCase()));
+
+      let createdCount = 0;
+      let updatedCount = 0;
+      let skippedCount = 0;
+
+      for (let i = 1; i < rows.length; i++) {
+        const row = rows[i];
+        if (!row || row.length === 0) {
+          this.logger.debug(`Row ${i} is empty, skipping...`);
+          continue;
+        }
+
+        const iso3 = String(row[iso3Index] || '')
+          .trim()
+          .toUpperCase();
+        const iso2 = String(row[iso2Index] || '')
+          .trim()
+          .toUpperCase();
+        const countryName = String(row[countryIndex] || '')
+          .trim()
+          .toLowerCase();
+
+        const csvCountryName = String(row[countryIndex] || '')
+          .trim()
+          .toLowerCase();
+        if (!iso3 || !countryName) {
+          this.logger.debug(
+            `Row ${i} missing iso3 or country name, skipping...`,
+          );
+          continue;
+        }
+
+        if (testSet.size > 0 && !testSet.has(countryName)) {
+          this.logger.debug(
+            `Row ${i}: country '${countryName}' not in testCountries, skipping...`,
+          );
+          continue;
+        }
+
+        const properCountryName =
+          countries.getName(iso3, 'en') || csvCountryName;
+        this.logger.log(
+          `Row ${i}: Processing country='${properCountryName}' (ISO3='${iso3}', ISO2='${iso2}')`,
+        );
+
+        for (const [variantKey, variantInfo] of Object.entries(
+          UNLIMITED_POLICIES_NEW,
+        )) {
+          for (const dayOption of [5, 10, 15, 30]) {
+            let expectedHeader = `unlimited ${variantKey.toLowerCase()} per day (${dayOption})`;
+            expectedHeader = expectedHeader.trim().toLowerCase();
+            this.logger.debug(
+              `Row ${i}: Looking for column '${expectedHeader}'`,
+            );
+
+            const colIndex = headers.indexOf(expectedHeader);
+            if (colIndex === -1) {
+              this.logger.debug(
+                `Row ${i}: Column '${expectedHeader}' not found => skipping variant=${variantKey}, day=${dayOption}`,
+              );
+              continue;
+            }
+
+            const dailyPriceRaw = row[colIndex];
+            if (!dailyPriceRaw) {
+              this.logger.debug(
+                `Row ${i}: Value empty for column '${expectedHeader}' => skipping`,
+              );
+              continue;
+            }
+            const dailyPrice = parseFloat(
+              String(dailyPriceRaw).replace(',', '.'),
+            );
+            if (isNaN(dailyPrice) || dailyPrice <= 0) {
+              this.logger.debug(
+                `Row ${i}: dailyPrice '${dailyPriceRaw}' invalid => skipping`,
+              );
+              continue;
+            }
+
+            const validityDays = VALIDITY_MAP[dayOption];
+            const dataQuotaMb = variantInfo.dailyQuotaGB * dayOption * 1000;
+            const policyId = variantInfo.policyId;
+
+            this.logger.log(
+              `Row ${i}: Searching planType => ISO3='${iso3}', policyId=${policyId}, validityDays=${validityDays}, dataQuotaMb=${dataQuotaMb}`,
+            );
+
+            const planTypeRecord =
+              await this.databaseService.prisma.planType.findFirst({
+                where: {
+                  countries: { equals: [iso3] },
+                  policyId,
+                  validityDays,
+                  dataQuotaMb,
+                },
+              });
+
+            if (!planTypeRecord) {
+              this.logger.warn(
+                `Row ${i}: PlanType not found => ISO3='${iso3}', policyId=${policyId}, validityDays=${validityDays}, dataQuotaMb=${dataQuotaMb}`,
+              );
+              skippedCount++;
+              continue;
+            }
+
+            const newTemplateName = `${properCountryName} Unlimited ${UNLIMITED_LABELS[variantKey]} - ${dayOption} Days`;
+
+            const totalPrice = dailyPrice * dayOption;
+            const templateGroup = 'LOCAL';
+            const randomImageUrl =
+              await this.s3Service.getRandomImageFromFolder('product/covers/');
+
+            const existingTemplate =
+              await this.databaseService.prisma.productTemplate.findUnique({
+                where: { planTypeId: planTypeRecord.id },
+              });
+
+            if (!existingTemplate) {
+              this.logger.log(
+                `Row ${i}: Creating new productTemplate => planTypeId='${planTypeRecord.id}', totalPrice=${totalPrice.toFixed(2)}`,
+              );
+              const created =
+                await this.databaseService.prisma.productTemplate.create({
+                  data: {
+                    planType: { connect: { id: planTypeRecord.id } },
+                    templateName: newTemplateName,
+                    region: iso2,
+                    validCountry: [iso3],
+                    trafficPolicyId: planTypeRecord.policyId,
+                    trafficPolicyName: planTypeRecord.policyName,
+                    maxDataAllowance: planTypeRecord.dataQuotaMb,
+                    validityDays: planTypeRecord.validityDays,
+                    price: totalPrice,
+                    templateGroup: 'LOCAL',
+                    inShowCase: true,
+                    slug: await this.generateUniqueSlug(planTypeRecord.name),
+                    primaryImageUrl: randomImageUrl,
+                  },
+                });
+              this.logger.log(
+                `Row ${i}: Created new productTemplate #${created.id} => price=${totalPrice.toFixed(2)}`,
+              );
+              createdCount++;
+            } else {
+              this.logger.log(
+                `Row ${i}: Updating existing productTemplate #${existingTemplate.id} => newPrice=${totalPrice.toFixed(2)}`,
+              );
+              const updated =
+                await this.databaseService.prisma.productTemplate.update({
+                  where: { id: existingTemplate.id },
+                  data: {
+                    price: totalPrice,
+                    primaryImageUrl: randomImageUrl,
+                    templateName: newTemplateName,
+                  },
+                });
+              this.logger.log(
+                `Row ${i}: Updated productTemplate #${updated.id} => price=${totalPrice.toFixed(2)}`,
+              );
+              updatedCount++;
+            }
+          }
+        }
+      }
+
+      return `Unlimited plan creation/update done. Created: ${createdCount}, Updated: ${updatedCount}, Skipped: ${skippedCount}`;
+    } catch (error) {
+      this.logger.error('Error creating/updating unlimited templates', error);
+      throw new InternalServerErrorException(
+        'Error creating/updating unlimited templates from CSV',
+      );
+    }
+  }
+
+  public async deleteUnlimitedLiteTemplates(): Promise<string> {
+    try {
+      const result =
+        await this.databaseService.prisma.productTemplate.deleteMany({
+          where: {
+            AND: [
+              { templateName: { contains: 'unlimited', mode: 'insensitive' } },
+              { templateName: { contains: 'lite', mode: 'insensitive' } },
+            ],
+          },
+        });
+      this.logger.log(`Deleted ${result.count} unlimited LITE templates.`);
+      return `Deleted ${result.count} unlimited LITE templates.`;
+    } catch (error) {
+      this.logger.error('Error deleting unlimited LITE templates', error);
+      throw new InternalServerErrorException(
+        'Error deleting unlimited LITE templates',
+      );
+    }
+  }
+
+  public async createOrUpdateRegionalPlansFromXlsx(
+    filePath: string,
+    testRegions: string[] = [],
+  ): Promise<string> {
+    try {
+      this.logger.log(`Reading Regional XLSX from: ${filePath}`);
+      const workbook = XLSX.readFile(filePath);
+      const sheetName = workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[sheetName];
+      const rows = XLSX.utils.sheet_to_json<any[]>(worksheet, { header: 1 });
+      if (!rows || rows.length === 0) {
+        this.logger.warn('XLSX file is empty or could not be read');
+        return 'No data found in XLSX file';
+      }
+
+      // Normalize headers: trim, toLowerCase, replace "standart" with "standard"
+      const rawHeaders = rows[0] as string[];
+      let headers = rawHeaders.map((h) => (h || '').trim().toLowerCase());
+      headers = headers.map((h) => h.replace('standart', 'standard'));
+      this.logger.log(`Normalized Headers: ${JSON.stringify(headers)}`);
+
+      // İlgili sütun index’leri
+      const regionIndex = headers.indexOf('region');
+      if (regionIndex === -1) {
+        throw new Error(`'region' column not found in XLSX`);
+      }
+
+      // Kotalı plan sütunları
+      const quotaColumns = SIZE_COLUMNS.map((sc) => ({
+        sizeGB: sc.sizeGB,
+        index: headers.indexOf(sc.header),
+      }));
+
+      // Unlimited sütunları için: beklenen format örn: "unlimited standard per day (5)"
+      const findUnlimitedColIndex = (
+        variant: 'standard' | 'max',
+        day: number,
+      ): number => {
+        const expected = `unlimited ${variant} per day (${day})`
+          .trim()
+          .toLowerCase();
+        return headers.indexOf(expected);
+      };
+
+      // TestRegions dizesini normalize (lowercase)
+      const testSet = new Set(testRegions.map((r) => r.trim().toLowerCase()));
+
+      let createdCount = 0;
+      let updatedCount = 0;
+      let skippedCount = 0;
+
+      // Döngü: her satır bir region içermeli
+      for (let i = 1; i < rows.length; i++) {
+        const row = rows[i];
+        if (!row || row.length === 0) {
+          this.logger.debug(`Row ${i} is empty, skipping...`);
+          continue;
+        }
+
+ 
+        const rawRegion = row[regionIndex];
+        if (!rawRegion) {
+          this.logger.debug(`Row ${i}: Missing region value, skipping...`);
+          continue;
+        }
+        const regionStr = String(rawRegion).trim();
+
+        let searchRegion = regionStr;
+        if (regionStr.toLowerCase() === 'latam') {
+          searchRegion = 'Latin America';
+        }
+
+        if (testSet.size > 0 && !testSet.has(regionStr.toLowerCase())) {
+          this.logger.debug(
+            `Row ${i}: region='${regionStr}' not in test list, skipping...`,
+          );
+          continue;
+        }
+
+        // DB region ve display adlarını ayarla
+        const dbRegion = REGION_DB_MAP[regionStr] || regionStr.toLowerCase();
+        const displayRegion = REGION_DISPLAY_MAP[regionStr] || regionStr;
+
+        this.logger.log(
+          `Row ${i}: Processing region='${regionStr}' => dbRegion='${dbRegion}', display='${displayRegion}'`,
+        );
+
+        // ––– A) Kotalı planlar –––
+        for (const quota of quotaColumns) {
+          if (quota.index === -1) {
+            this.logger.debug(
+              `Row ${i}: Quota column for ${quota.sizeGB}GB not found, skipping...`,
+            );
+            continue;
+          }
+          const rawPrice = row[quota.index];
+          if (!rawPrice) {
+            this.logger.debug(
+              `Row ${i}: No value for ${quota.sizeGB}GB column, skipping...`,
+            );
+            continue;
+          }
+          const baseline = parseFloat(String(rawPrice).replace(',', '.'));
+          if (isNaN(baseline) || baseline <= 0) {
+            this.logger.debug(
+              `Row ${i}: Invalid baseline price for ${quota.sizeGB}GB, skipping...`,
+            );
+            continue;
+          }
+          // Her varyant için: 5, 10, 15, 30 gün
+          for (const dayOption of [5, 10, 15, 30]) {
+            const validityDays = VALIDITY_OFFSET[dayOption];
+            if (!validityDays) continue;
+            const adjustment = DAY_ADJUSTMENT[dayOption];
+            const finalPrice = baseline + adjustment;
+            const policyId = DATA_POLICY_MAP[quota.sizeGB];
+            if (!policyId) {
+              this.logger.warn(
+                `Row ${i}: No policyId for ${quota.sizeGB}GB, skipping...`,
+              );
+              skippedCount++;
+              continue;
+            }
+            const dataQuotaMb = quota.sizeGB * 1000;
+
+            // PlanType sorgusu: regional plan tiplerinde adında region adını içermeli (case-insensitive)
+            const planTypeRecord =
+              await this.databaseService.prisma.planType.findFirst({
+                where: {
+                  policyId,
+                  validityDays,
+                  dataQuotaMb,
+                  name: { contains: searchRegion, mode: 'insensitive' },
+                },
+              });
+            if (!planTypeRecord) {
+              this.logger.warn(
+                `Row ${i}: No planType found for region='${regionStr}', ${quota.sizeGB}GB, validityDays=${validityDays}, policyId=${policyId}`,
+              );
+              skippedCount++;
+              continue;
+            }
+            // Oluşturulacak templateName: "DisplayRegion [quota]GB - [dayOption] Days"
+            const newTemplateName = `${displayRegion} ${quota.sizeGB}GB - ${dayOption} Days`;
+
+            // Upsert ProductTemplate (kotalı)
+            const randomImageUrl =
+              await this.s3Service.getRandomImageFromFolder('product/covers/');
+            const existingTemplate =
+              await this.databaseService.prisma.productTemplate.findUnique({
+                where: { planTypeId: planTypeRecord.id },
+              });
+            if (!existingTemplate) {
+              const created =
+                await this.databaseService.prisma.productTemplate.create({
+                  data: {
+                    planType: { connect: { id: planTypeRecord.id } },
+                    templateName: newTemplateName,
+                    region: dbRegion,
+                    validCountry: planTypeRecord.countries,
+                    trafficPolicyId: planTypeRecord.policyId,
+                    trafficPolicyName: planTypeRecord.policyName,
+                    maxDataAllowance: planTypeRecord.dataQuotaMb,
+                    validityDays: planTypeRecord.validityDays,
+                    price: finalPrice,
+                    templateGroup: 'REGIONAL',
+                    inShowCase: true,
+                    slug: await this.generateUniqueSlug(newTemplateName),
+                    primaryImageUrl: randomImageUrl,
+                  },
+                });
+              this.logger.log(
+                `Row ${i}: Created productTemplate #${created.id} => ${newTemplateName}, price=${finalPrice.toFixed(2)}`,
+              );
+              createdCount++;
+            } else {
+              const updated =
+                await this.databaseService.prisma.productTemplate.update({
+                  where: { id: existingTemplate.id },
+                  data: {
+                    templateName: newTemplateName,
+                    region: dbRegion,
+                    price: finalPrice,
+                    primaryImageUrl: randomImageUrl,
+                  },
+                });
+              this.logger.log(
+                `Row ${i}: Updated productTemplate #${updated.id} => ${newTemplateName}, price=${finalPrice.toFixed(2)}`,
+              );
+              updatedCount++;
+            }
+          }
+        }
+
+        // ––– B) Unlimited planlar ––– (yalnızca STANDARD ve MAX)
+        for (const unlimitedVariant of ['standard', 'max'] as const) {
+          for (const dayOption of [5, 10, 15, 30]) {
+            // Beklenen sütun adı: örn. "unlimited standard per day (5)"
+            let expectedHeader = `unlimited ${unlimitedVariant} per day (${dayOption})`;
+            expectedHeader = expectedHeader.trim().toLowerCase();
+            this.logger.debug(
+              `Row ${i}: Looking for column '${expectedHeader}'`,
+            );
+            const colIndex = headers.indexOf(expectedHeader);
+            if (colIndex === -1) {
+              this.logger.debug(
+                `Row ${i}: Column '${expectedHeader}' not found => skipping unlimited variant ${unlimitedVariant.toUpperCase()}, ${dayOption} Days`,
+              );
+              continue;
+            }
+            const rawUnlimitedPrice = row[colIndex];
+            if (!rawUnlimitedPrice) {
+              this.logger.debug(
+                `Row ${i}: No value for column '${expectedHeader}', skipping...`,
+              );
+              continue;
+            }
+            const dailyPrice = parseFloat(
+              String(rawUnlimitedPrice).replace(',', '.'),
+            );
+            if (isNaN(dailyPrice) || dailyPrice <= 0) {
+              this.logger.debug(
+                `Row ${i}: Invalid unlimited daily price '${rawUnlimitedPrice}' in column '${expectedHeader}', skipping...`,
+              );
+              continue;
+            }
+            const totalPrice = dailyPrice * dayOption;
+            const validityDays = VALIDITY_OFFSET[dayOption];
+            if (!validityDays) continue;
+            const policyId =
+              unlimitedVariant === 'standard'
+                ? UNLIMITED_POLICIES_NEW.standard.policyId
+                : UNLIMITED_POLICIES_NEW.max.policyId;
+            const dailyQuotaGB =
+              unlimitedVariant === 'standard'
+                ? UNLIMITED_DAILY_QUOTA['standard']
+                : UNLIMITED_DAILY_QUOTA['max'];
+            const dataQuotaMb = dailyQuotaGB * dayOption * 1000;
+            // Sorgu: PlanType ararken adında region (orijinal Excel row'daki) bulunmalı
+            const planTypeRecordUnlimited =
+              await this.databaseService.prisma.planType.findFirst({
+                where: {
+                  policyId,
+                  validityDays,
+                  dataQuotaMb,
+                  name: { contains: regionStr, mode: 'insensitive' },
+                },
+              });
+            if (!planTypeRecordUnlimited) {
+              this.logger.warn(
+                `Row ${i}: No planType found for unlimited ${unlimitedVariant.toUpperCase()} in region='${regionStr}', day=${dayOption}, dataQuotaMb=${dataQuotaMb}`,
+              );
+              skippedCount++;
+              continue;
+            }
+            // TemplateName: "[DisplayRegion] Unlimited [Label] - [dayOption] Days"
+            const variantLabel =
+              unlimitedVariant === 'standard' ? 'PLUS' : 'PRO';
+            const newTemplateNameUnlimited = `${displayRegion} Unlimited ${variantLabel} - ${dayOption} Days`;
+
+            const randomImageUrl =
+              await this.s3Service.getRandomImageFromFolder('product/covers/');
+            const existingTemplateUnlimited =
+              await this.databaseService.prisma.productTemplate.findUnique({
+                where: { planTypeId: planTypeRecordUnlimited.id },
+              });
+            if (!existingTemplateUnlimited) {
+              const created =
+                await this.databaseService.prisma.productTemplate.create({
+                  data: {
+                    planType: { connect: { id: planTypeRecordUnlimited.id } },
+                    templateName: newTemplateNameUnlimited,
+                    region: dbRegion,
+                    validCountry: planTypeRecordUnlimited.countries,
+                    trafficPolicyId: planTypeRecordUnlimited.policyId,
+                    trafficPolicyName: planTypeRecordUnlimited.policyName,
+                    maxDataAllowance: planTypeRecordUnlimited.dataQuotaMb,
+                    validityDays: planTypeRecordUnlimited.validityDays,
+                    price: totalPrice,
+                    templateGroup: 'REGIONAL',
+                    inShowCase: true,
+                    slug: await this.generateUniqueSlug(
+                      newTemplateNameUnlimited,
+                    ),
+                    primaryImageUrl: randomImageUrl,
+                  },
+                });
+              this.logger.log(
+                `Row ${i}: Created unlimited productTemplate #${created.id} => ${newTemplateNameUnlimited}, price=${totalPrice.toFixed(2)}`,
+              );
+              createdCount++;
+            } else {
+              const updated =
+                await this.databaseService.prisma.productTemplate.update({
+                  where: { id: existingTemplateUnlimited.id },
+                  data: {
+                    templateName: newTemplateNameUnlimited,
+                    region: dbRegion,
+                    price: totalPrice,
+                    primaryImageUrl: randomImageUrl,
+                  },
+                });
+              this.logger.log(
+                `Row ${i}: Updated unlimited productTemplate #${updated.id} => ${newTemplateNameUnlimited}, price=${totalPrice.toFixed(2)}`,
+              );
+              updatedCount++;
+            }
+          }
+        }
+      }
+
+      return `Regional plan creation/update done. Created: ${createdCount}, Updated: ${updatedCount}, Skipped: ${skippedCount}`;
+    } catch (error) {
+      this.logger.error(
+        'Error creating/updating regional plans from XLSX',
+        error,
+      );
+      throw new InternalServerErrorException(
+        'Error creating/updating regional plans from XLSX',
+      );
+    }
+  }
+
+  public async deleteRegionalTemplates(): Promise<string> {
+    try {
+      const deleteResult =
+        await this.databaseService.prisma.productTemplate.deleteMany({
+          where: {
+            templateGroup: 'REGIONAL',
+            region: {
+              in: [
+                'middle_east',
+                'asia',
+                'europe',
+                'balkans',
+                'caucasus',
+                'latam',
+                'caribbean',
+                'oceania',
+              ],
+            },
+          },
+        });
+      return `Deleted ${deleteResult.count} regional productTemplate records.`;
+    } catch (error) {
+      this.logger.error('Error deleting regional templates', error);
+      throw new InternalServerErrorException(
+        'Error deleting regional templates',
       );
     }
   }
