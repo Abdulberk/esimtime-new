@@ -277,18 +277,15 @@ export class ProductController {
 
   @Post('test-create-regional-plans')
   async testCreateRegionalPlans(@Query('regions') regionsQuery?: string) {
-    // Opsiyonel olarak query parametresinde "regions" verilmişse
-    // virgül ayırarak diziye dönüştürürüz (ör. ["Europe","Asia"]).
     const testRegions = regionsQuery
       ? regionsQuery.split(',').map((r) => r.trim())
       : [];
 
-    // Dizinde mevcut olan XLSX dosyamızın sabit path'i
     const filePath = path.resolve(
       process.cwd(),
       'src',
       'product',
-      'maya-regionals.xlsx',
+      'maya-regionals2.xlsx',
     );
 
     this.logger.log(
@@ -304,5 +301,15 @@ export class ProductController {
   @Post('delete-regional-templates')
   async deleteRegionalUnlimitedTemplates() {
     return await this.productService.deleteRegionalTemplates();
+  }
+
+  @Post('test-create-africa-plans')
+  async testCreateAfricaPlans(): Promise<string> {
+    return this.productService.createAfricaPlanVariants();
+  }
+
+  @Post('sync-africa-plans')
+  async syncAfricaPlans(): Promise<string> {
+    return this.productService.syncAfricaPlanTypesFromMaya();
   }
 }

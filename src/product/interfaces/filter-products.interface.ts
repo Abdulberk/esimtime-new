@@ -13,6 +13,7 @@ export enum RegionType {
   MIDDLE_EAST = 'middle_east',
   LATAM = 'latam',
   OCEANIA = 'oceania',
+  AFRICA = 'africa',
 }
 
 export const regionDetails: Record<
@@ -50,5 +51,9 @@ export const regionDetails: Record<
   [RegionType.OCEANIA]: {
     name: 'Oceania',
     description: 'Coverage across Oceanic countries',
+  },
+  [RegionType.AFRICA]: {
+    name: 'Africa',
+    description: 'Coverage across African countries',
   },
 };

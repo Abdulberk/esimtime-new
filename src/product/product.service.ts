@@ -39,6 +39,35 @@ import {
 } from './types/unlimited-sync.types';
 import * as XLSX from 'xlsx';
 
+const AFRICA_COUNTRIES: string[] = [
+  'DZA',
+  'TCD',
+  'COG',
+  'AGO',
+  'ZWE',
+  'UGA',
+  'TZA',
+  'SSD',
+  'SOM',
+  'SLE',
+  'SEN',
+  'STP',
+  'NGA',
+  'NAM',
+  'MUS',
+  'MWI',
+  'MDG',
+  'LBY',
+  'LSO',
+  'KEN',
+  'ERI',
+  'GNQ',
+  'DJI',
+  'COD',
+  'COM',
+  'CAF',
+];
+
 const UNLIMITED_DAILY_QUOTA = {
   standard: 3,
   max: 5,
@@ -72,6 +101,7 @@ const REGION_DISPLAY_MAP: Record<string, string> = {
   Oceania: 'South Pacific',
   Balkans: 'Southern Europe',
   Caucasus: 'Caucasus',
+  Africa: 'Africa',
 };
 
 const REGION_DB_MAP: Record<string, string> = {
@@ -83,6 +113,7 @@ const REGION_DB_MAP: Record<string, string> = {
   Oceania: 'oceania',
   Balkans: 'balkans',
   Caucasus: 'caucasus',
+  Africa: 'africa',
 };
 
 const UNLIMITED_POLICIES = {
@@ -264,6 +295,38 @@ export const REGION_CONFIG = {
       'SXM',
       'MAF',
       'BLM',
+    ],
+  },
+  Africa: {
+    name: 'Africa',
+    standardizedName: 'africa',
+    countries: [
+      'DZA',
+      'TCD',
+      'COG',
+      'AGO',
+      'ZWE',
+      'UGA',
+      'TZA',
+      'SSD',
+      'SOM',
+      'SLE',
+      'SEN',
+      'STP',
+      'NGA',
+      'NAM',
+      'MUS',
+      'MWI',
+      'MDG',
+      'LBY',
+      'LSO',
+      'KEN',
+      'ERI',
+      'GNQ',
+      'DJI',
+      'COD',
+      'COM',
+      'CAF',
     ],
   },
 } as const;
@@ -2582,17 +2645,6 @@ export class ProductService {
         index: headers.indexOf(sc.header),
       }));
 
-      // Unlimited sütunları için: beklenen format örn: "unlimited standard per day (5)"
-      const findUnlimitedColIndex = (
-        variant: 'standard' | 'max',
-        day: number,
-      ): number => {
-        const expected = `unlimited ${variant} per day (${day})`
-          .trim()
-          .toLowerCase();
-        return headers.indexOf(expected);
-      };
-
       // TestRegions dizesini normalize (lowercase)
       const testSet = new Set(testRegions.map((r) => r.trim().toLowerCase()));
 
@@ -2608,7 +2660,6 @@ export class ProductService {
           continue;
         }
 
- 
         const rawRegion = row[regionIndex];
         if (!rawRegion) {
           this.logger.debug(`Row ${i}: Missing region value, skipping...`);
@@ -2636,7 +2687,6 @@ export class ProductService {
           `Row ${i}: Processing region='${regionStr}' => dbRegion='${dbRegion}', display='${displayRegion}'`,
         );
 
-        // ––– A) Kotalı planlar –––
         for (const quota of quotaColumns) {
           if (quota.index === -1) {
             this.logger.debug(
@@ -2674,16 +2724,21 @@ export class ProductService {
             }
             const dataQuotaMb = quota.sizeGB * 1000;
 
-            // PlanType sorgusu: regional plan tiplerinde adında region adını içermeli (case-insensitive)
-            const planTypeRecord =
-              await this.databaseService.prisma.planType.findFirst({
-                where: {
-                  policyId,
-                  validityDays,
-                  dataQuotaMb,
-                  name: { contains: searchRegion, mode: 'insensitive' },
-                },
-              });
+            const regionCountries =
+              regionStr.toLowerCase() === 'africa'
+                ? REGION_CONFIG['Africa'].countries // Örneğin: ["DZA", "TCD", ...]
+                : undefined;
+                const planTypeRecord = await this.databaseService.prisma.planType.findFirst({
+                  where: {
+                    policyId,
+                    validityDays,
+                    dataQuotaMb,
+                    ...(regionCountries
+                      ? { countries: { equals: [...regionCountries] } } // readonly diziyi spread operatörüyle kopyalıyoruz
+                      : { name: { contains: searchRegion, mode: 'insensitive' } }),
+                  },
+                });
+                
             if (!planTypeRecord) {
               this.logger.warn(
                 `Row ${i}: No planType found for region='${regionStr}', ${quota.sizeGB}GB, validityDays=${validityDays}, policyId=${policyId}`,
@@ -2899,5 +2954,173 @@ export class ProductService {
         'Error deleting regional templates',
       );
     }
+  }
+
+  async createAfricaPlanVariants(): Promise<string> {
+    const africaVariants = [
+      { sizeGB: 1, policyId: 14, name: 'Africa 1GB' },
+      { sizeGB: 3, policyId: 12, name: 'Africa 3GB' },
+      { sizeGB: 5, policyId: 11, name: 'Africa 5GB' },
+      { sizeGB: 10, policyId: 9, name: 'Africa 10GB' },
+      { sizeGB: 20, policyId: 7, name: 'Africa 20GB' },
+    ];
+
+    let createdCount = 0;
+
+    for (const variant of africaVariants) {
+      for (const validity of VALIDITY_OPTIONS) {
+        const planTypeName = `${variant.name} - ${validity.days} Days`;
+
+        try {
+          this.logger.log(`Creating Maya plan type: ${planTypeName}`);
+
+          const dataQuotaMb = variant.sizeGB * 1000;
+
+          const response = await axios.post(
+            'https://api.maya.net/connectivity/v1/plan-type',
+            {
+              name: planTypeName,
+              data_quota_mb: dataQuotaMb,
+              validity_days: validity.validityDays,
+              countries_enabled: AFRICA_COUNTRIES,
+              policy_id: variant.policyId,
+            },
+            {
+              headers: {
+                Authorization:
+                  this.configService.get<string>('MAYA_AUTH_TOKEN'),
+                'Content-Type': 'application/json',
+              },
+            },
+          );
+
+          if (response.status !== 201) {
+            this.logger.warn(
+              `Maya API creation failed for ${planTypeName}: ${response.data.message}`,
+            );
+            continue;
+          }
+
+          const planTypeData = response.data.plan_type;
+          this.logger.log(
+            `Maya returned plan type: ${JSON.stringify(planTypeData)}`,
+          );
+
+          // DB'de aynı UID'ye sahip kayıt varsa tekrar eklemeyelim
+          const existing =
+            await this.databaseService.prisma.planType.findUnique({
+              where: { id: planTypeData.uid },
+            });
+          if (!existing) {
+            await this.databaseService.prisma.planType.create({
+              data: {
+                id: planTypeData.uid,
+                name: planTypeData.name,
+                dataQuotaMb: planTypeData.data_quota_mb,
+                validityDays: planTypeData.validity_days,
+                countries: planTypeData.countries_enabled,
+                policyId: planTypeData.policy_id,
+                policyName: planTypeData.policy_name,
+                uid: planTypeData.uid,
+              },
+            });
+            this.logger.log(
+              `Created Africa plan type in DB: ${planTypeData.name}`,
+            );
+            createdCount++;
+          } else {
+            this.logger.log(
+              `Plan type ${planTypeData.name} already exists in DB.`,
+            );
+          }
+        } catch (error) {
+          this.logger.error(
+            `Error creating Africa plan type for ${planTypeName}`,
+            error,
+          );
+        }
+      }
+    }
+
+    return `Created ${createdCount} Africa plan type(s) from Maya.`;
+  }
+
+  async syncAfricaPlanTypesFromMaya(): Promise<string> {
+    const africaPlanTypeUIDs: string[] = [
+      'tWU8mJqxmi19', // Africa 1GB - 5 Days
+      'xp4pRwFzwqjq', // Africa 1GB - 10 Days
+      'zWkPuSt7FwqO', // Africa 1GB - 15 Days
+      'mXg40udKa7V8', // Africa 1GB - 30 Days
+      'wCZohsbaj9kI', // Africa 3GB - 5 Days
+      '0p6NBKmjAwW4', // Africa 3GB - 10 Days
+      'YYfMNthQQJxv', // Africa 3GB - 15 Days
+      'Vd4zwPw65NNZ', // Africa 3GB - 30 Days
+      'vOTBuFbwJ1vP', // Africa 5GB - 5 Days
+      'QUWECxlL3TYH', // Africa 5GB - 10 Days
+      'jeX19oDUJOlh', // Africa 5GB - 15 Days
+      'DOFrV7sId74x', // Africa 5GB - 30 Days
+      'J5U8pDdsaHtW', // Africa 10GB - 5 Days
+      'yneQMjVvKmCz', // Africa 10GB - 10 Days
+      'zOivPgMdEhS3', // Africa 10GB - 15 Days
+      'Yq8y0TjxtQnn', // Africa 10GB - 30 Days
+      'Zw4oEY2ScwOM', // Africa 20GB - 5 Days
+      'HKkkPqy8mtZv', // Africa 20GB - 10 Days
+      'j3vjCaMduBuf', // Africa 20GB - 15 Days
+      'tXSoche6iESU', // Africa 20GB - 30 Days
+    ];
+
+    let syncedCount = 0;
+
+    for (const uid of africaPlanTypeUIDs) {
+      try {
+        this.logger.log(`Fetching Africa plan type with UID: ${uid}`);
+        const response = await axios.get(
+          `https://api.maya.net/connectivity/v1/plan-type/${uid}`,
+          {
+            headers: {
+              Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+            },
+          },
+        );
+
+        if (response.status === 200 && response.data.plan_type) {
+          const planTypeData = response.data.plan_type;
+
+          await this.databaseService.prisma.planType.upsert({
+            where: { id: planTypeData.uid },
+            update: {
+              name: planTypeData.name,
+              dataQuotaMb: planTypeData.data_quota_mb,
+              validityDays: planTypeData.validity_days,
+              countries: planTypeData.countries_enabled,
+              policyId: planTypeData.policy_id,
+              policyName: planTypeData.policy_name,
+              uid: planTypeData.uid,
+            },
+            create: {
+              id: planTypeData.uid,
+              name: planTypeData.name,
+              dataQuotaMb: planTypeData.data_quota_mb,
+              validityDays: planTypeData.validity_days,
+              countries: planTypeData.countries_enabled,
+              policyId: planTypeData.policy_id,
+              policyName: planTypeData.policy_name,
+              uid: planTypeData.uid,
+            },
+          });
+          this.logger.log(`Synced Africa plan type: ${planTypeData.name}`);
+          syncedCount++;
+        } else {
+          this.logger.warn(`No plan_type data returned for UID: ${uid}`);
+        }
+      } catch (error) {
+        this.logger.error(
+          `Error syncing Africa plan type with UID ${uid}: ${error.message}`,
+          error.stack,
+        );
+      }
+    }
+
+    return `Synced ${syncedCount} Africa plan type(s) from Maya.`;
   }
 }
