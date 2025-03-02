@@ -178,6 +178,7 @@ export class PlansService {
     start_time?: string,
     autoRecharge: boolean = false,
     paymentMethod: 'card' | 'balance' = 'balance',
+    overridePrice?: number, // İndirimli fiyat için yeni parametre
   ) {
     return await this.databaseService.prisma.$transaction(
       async (prisma) => {
@@ -186,12 +187,19 @@ export class PlansService {
         const productTemplate = productTemplateWithPlanType;
         const planTypeData = productTemplateWithPlanType.planType;
 
+        // Efektif fiyatı belirle (indirimli fiyat varsa onu kullan, yoksa orijinal fiyatı)
+        const effectivePrice =
+          overridePrice !== undefined ? overridePrice : productTemplate.price;
+
+        this.logger.log(
+          `Processing plan purchase: Product ID: ${productId}, Original price: ${productTemplate.price}, Effective price: ${effectivePrice}`,
+        );
+
         let [currentUser] = await Promise.all([
           prisma.user.findUnique({
             where: { id: userId },
             include: { balance: true },
           }),
-
           esimDetails.customer_id
             ? this.validateCustomer(esimDetails.customer_id)
             : Promise.resolve(),
@@ -200,20 +208,21 @@ export class PlansService {
         if (paymentMethod === 'balance') {
           if (
             !currentUser?.balance ||
-            currentUser.balance.balance < productTemplate.price
+            currentUser.balance.balance < effectivePrice // İndirimli fiyatla karşılaştır
           ) {
             throw new BadRequestException(
-              `Insufficient balance. Please top up your account.`,
+              `Insufficient balance. Please top up your account. Required: ${effectivePrice}, Available: ${currentUser?.balance?.balance || 0}`,
             );
           }
 
+          // İndirimli fiyatı kullanarak bakiyeyi güncelle
           await prisma.user.update({
             where: { id: userId },
             data: {
               balance: {
                 update: {
                   balance: {
-                    decrement: productTemplate.price,
+                    decrement: effectivePrice, // İndirimli fiyatı kullan
                   },
                 },
               },
@@ -226,11 +235,12 @@ export class PlansService {
           });
         }
 
+        // İndirimli fiyatı kullanarak siparişi oluştur
         const order = await prisma.order.create({
           data: {
             userId: userId,
             productId: productTemplate.id,
-            amount: productTemplate.price,
+            amount: effectivePrice, // İndirimli fiyatı kullan
             currency: 'USD',
             status: OrderStatus.PENDING,
           },
@@ -251,7 +261,7 @@ export class PlansService {
               esim,
               productTemplate.planTypeId,
               userId,
-              productTemplate.price,
+              effectivePrice, // İndirimli fiyatı kullan
               esimDetails.customer_id,
               start_time,
               planTypeData,
@@ -264,7 +274,7 @@ export class PlansService {
               planTypeData.uid,
               productTemplate.planTypeId,
               userId,
-              productTemplate.price,
+              effectivePrice, // İndirimli fiyatı kullan
               esimDetails.customer_id,
               autoRecharge,
             );
@@ -335,51 +345,6 @@ export class PlansService {
     );
   }
 
-  private async sendConfirmationEmail(
-    userId: number,
-    qrCodeDataURL: string,
-    smdpAddress?: string,
-    apn?: string,
-    planStartDate?: string,
-    userName?: string,
-    planName?: string,
-    activationCode?: string,
-  ) {
-    const user = await this.databaseService.prisma.user.findUnique({
-      where: { id: userId },
-      select: { email: true },
-    });
-
-    if (!user || !user.email) {
-      this.logger.error(
-        `Kullanıcı veya email adresi bulunamadı. Kullanıcı ID: ${userId}`,
-      );
-      throw new Error('Kullanıcı email bilgisi bulunamadı.');
-    }
-
-    const s3QrCodeUrl = await this.uploadQRCodeToS3(
-      qrCodeDataURL,
-      `qrcodes/${userId}/qrcode.png`,
-    );
-
-    await this.notificationService.sendNotification({
-      recipient: user.email,
-      message: 'Plan satın alma işleminiz tamamlandı. QR kodunu okutunuz.',
-      subject: 'Plan Satın Alma Onayı ve QR Kodu',
-      type: NotificationType.EMAIL,
-      context: {
-        qrCode: s3QrCodeUrl,
-        activationCode,
-        smdpAddress,
-        apn,
-        planStartDate,
-        userName,
-        planName,
-      },
-      template: 'plan-purchase-confirmation',
-    });
-  }
-
   private async getProductWithPlanType(productId: number): Promise<any> {
     try {
       const productTemplateWithPlanType =
@@ -416,66 +381,6 @@ export class PlansService {
       );
       throw new InternalServerErrorException(
         'An unexpected error occurred while retrieving the product.',
-      );
-    }
-  }
-
-  private async validateInput(
-    userId: number,
-    productPrice: number,
-    createEsim: boolean,
-    existingEsimIccid?: string,
-    esimDetails?: { customer_id?: string },
-  ): Promise<void> {
-    try {
-      if (createEsim && existingEsimIccid) {
-        throw new BadRequestException(
-          'Hem existingEsimIccid hem de createEsim parametreleri aynı anda sağlanamaz.',
-        );
-      }
-
-      if (esimDetails?.customer_id) {
-        await this.validateCustomer(esimDetails.customer_id);
-      }
-
-      const user = await this.databaseService.prisma.user.findUnique({
-        where: { id: userId },
-        include: { balance: true },
-      });
-
-      if (!user) {
-        throw new NotFoundException(
-          `Kullanıcı bulunamadı. Kullanıcı ID: ${userId}`,
-        );
-      }
-
-      if (!user.balance) {
-        throw new BadRequestException(
-          'Kullanıcının bakiye bilgisi bulunamadı.',
-        );
-      }
-
-      const userBalance = user?.balance?.balance;
-      if (userBalance < productPrice) {
-        throw new BadRequestException(
-          `Yetersiz bakiye. Bu ürünü satın almak için en az ${productPrice} birim bakiyeye ihtiyacınız var.`,
-        );
-      }
-    } catch (error) {
-      if (
-        error instanceof BadRequestException ||
-        error instanceof NotFoundException ||
-        error instanceof HttpException
-      ) {
-        throw error;
-      }
-
-      this.logger.error(
-        `Girdi doğrulaması başarısız oldu. Kullanıcı ID: ${userId}, Hata: ${error.message}`,
-        error.stack,
-      );
-      throw new InternalServerErrorException(
-        'Girdi doğrulaması sırasında beklenmeyen bir hata oluştu.',
       );
     }
   }

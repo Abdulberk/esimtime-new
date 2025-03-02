@@ -1,4 +1,3 @@
-// src/cart/cart.controller.ts
 import {
   Controller,
   Get,
@@ -14,6 +13,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { AddToCartDto } from './dto/add-to-cart.dto';
 import { UpdateQuantityDto } from './dto/update-quantity.dto';
+import { ApplyCouponDto } from '../coupon/dto/apply-coupon.dto';
 
 @Controller('cart')
 @UseGuards(JwtAuthGuard)
@@ -47,6 +47,19 @@ export class CartController {
       updateQuantityDto.productId,
       updateQuantityDto.quantity,
     );
+  }
+
+  @Post('apply-coupon')
+  async applyCoupon(
+    @CurrentUser() userId: number,
+    @Body() applyCouponDto: ApplyCouponDto,
+  ) {
+    return this.cartService.applyCoupon(userId, applyCouponDto.code);
+  }
+
+  @Delete('remove-coupon')
+  async removeCoupon(@CurrentUser() userId: number) {
+    return this.cartService.removeCoupon(userId);
   }
 
   @Post('checkout')

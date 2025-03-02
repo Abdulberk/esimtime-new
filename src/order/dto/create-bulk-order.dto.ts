@@ -15,6 +15,18 @@ export enum PaymentMethod {
   BALANCE = 'balance',
 }
 
+export class AppliedCouponDto {
+  @IsString()
+  code: string;
+
+  @IsString()
+  @IsOptional()
+  discountType?: string;
+
+  @IsNumber()
+  discountAmount: number;
+}
+
 export class BulkOrderItemDto {
   @IsNumber()
   productId: number;
@@ -45,4 +57,9 @@ export class CreateBulkOrderDto {
   @IsEnum(PaymentMethod)
   @IsOptional()
   paymentMethod?: PaymentMethod = PaymentMethod.BALANCE;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => AppliedCouponDto)
+  appliedCoupon?: AppliedCouponDto;
 }

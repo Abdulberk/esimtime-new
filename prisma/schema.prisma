@@ -31,6 +31,7 @@ model User {
   ticketComments        TicketComment[]
    createdPolicies Policy[] @relation("PolicyCreatedBy")
   updatedPolicies Policy[] @relation("PolicyUpdatedBy")
+  couponUsages    CouponUsage[]
 
   @@index([email])
   @@index([name])
@@ -474,4 +475,48 @@ enum ContactStatus {
   IN_PROGRESS
   RESOLVED
   CLOSED
+}
+
+model Coupon {
+  id              String        @id @default(cuid())
+  code            String        @unique
+  description     String?
+  discountType    DiscountType
+  discountAmount  Float         // Yüzde veya sabit tutar
+  minOrderAmount  Float?        // Minimum sepet tutarı
+  maxDiscount     Float?        // Maksimum indirim tutarı (yüzde için)
+  startDate       DateTime      // Geçerlilik başlangıç tarihi 
+  endDate         DateTime      // Geçerlilik bitiş tarihi
+  usageLimit      Int?          // Toplam kullanım limiti
+  usageCount      Int           @default(0) // Şu ana kadar kullanım sayısı
+  userUsageLimit  Int?          // Kullanıcı başına kullanım limiti
+  isActive        Boolean       @default(true)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  couponUsages    CouponUsage[]
+
+  @@index([code])
+  @@index([isActive])
+  @@index([startDate, endDate])
+}
+
+// Kupon kullanım geçmişi
+model CouponUsage {
+  id              Int      @id @default(autoincrement())
+  couponId        String
+  userId          Int
+  usedAt          DateTime @default(now())
+  orderAmount     Float    // Sipariş tutarı
+  discountAmount  Float    // Uygulanan indirim tutarı
+  coupon          Coupon   @relation(fields: [couponId], references: [id])
+  user            User     @relation(fields: [userId], references: [id])
+
+  @@index([couponId])
+  @@index([userId])
+  @@index([usedAt])
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED_AMOUNT
 }

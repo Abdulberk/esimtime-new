@@ -139,7 +139,12 @@ export class OrderService {
   async createBulkOrder(
     createBulkOrderDto: CreateBulkOrderDto,
   ): Promise<BulkOrderResult> {
-    const { items, userId, paymentMethod = 'balance' } = createBulkOrderDto;
+    const {
+      items,
+      userId,
+      paymentMethod = 'balance',
+      appliedCoupon,
+    } = createBulkOrderDto;
     const results = [];
     const errors = [];
 
@@ -149,41 +154,74 @@ export class OrderService {
 
       await this.databaseService.prisma.$transaction(
         async (tx) => {
+          // Toplam sepet tutarını hesapla
+          const cartSubtotal = items.reduce(
+            (sum, item) => sum + item.price * item.quantity,
+            0,
+          );
+
+          // İndirimli toplam tutarı hesapla (kupon varsa)
+          let discountAmount = 0;
+          if (appliedCoupon) {
+            discountAmount = appliedCoupon.discountAmount;
+            this.logger.log(
+              `Applied coupon: ${appliedCoupon.code}, Discount: $${discountAmount}`,
+            );
+          }
+
+          const cartTotal = Math.max(0, cartSubtotal - discountAmount);
+
+          // Bakiye kontrolü (bakiye ödeme yöntemi kullanılıyorsa)
           if (paymentMethod === 'balance') {
             const user = await tx.user.findUnique({
               where: { id: userId },
               include: { balance: true },
             });
 
-            const totalAmount = items.reduce(
-              (sum, item) => sum + item.price * item.quantity,
-              0,
-            );
-
-            if (!user?.balance || user.balance.balance < totalAmount) {
+            if (!user?.balance || user.balance.balance < cartTotal) {
               throw new BadRequestException(
                 'Insufficient balance. Please top up your account.',
               );
             }
           }
 
+          // Müşteri ID'sini al
           const customerMayaId = await this.getCustomerMayaId(userId);
 
-          const purchasePromises = items.flatMap((item) =>
-            Array.from({ length: item.quantity }, (_, index) => ({
+          // İndirim oranını hesapla (eğer varsa)
+          const discountRatio = appliedCoupon
+            ? discountAmount / cartSubtotal
+            : 0;
+
+          // Satın alma isteklerini oluştur
+          const purchasePromises = items.flatMap((item) => {
+            // Bu ürünün tek biriminin indirimli fiyatını hesapla
+            const originalPrice = item.price;
+            const itemDiscount = appliedCoupon
+              ? originalPrice * discountRatio
+              : 0;
+            const discountedPrice = Math.max(0, originalPrice - itemDiscount);
+
+            return Array.from({ length: item.quantity }, (_, index) => ({
               userId,
               productId: item.productId,
               tag: `${item.name}${item.quantity > 1 ? ` #${index + 1}` : ''}`,
               region: item.region,
               customerMayaId,
-            })),
-          );
+              // Kupon indirimi uygulandığında orjinal fiyatı kaydet
+              originalPrice: originalPrice,
+              // İndirimli fiyatı kullan (planService bu fiyatı kullanacak)
+              price: discountedPrice,
+            }));
+          });
 
+          // Siparişleri işleme blocklarına böl
           const chunks = [];
           for (let i = 0; i < purchasePromises.length; i += CHUNK_SIZE) {
             chunks.push(purchasePromises.slice(i, i + CHUNK_SIZE));
           }
 
+          // Her bloğu işle
           for (let i = 0; i < chunks.length; i += CONCURRENT_CHUNKS) {
             const currentChunks = chunks.slice(i, i + CONCURRENT_CHUNKS);
 
@@ -192,6 +230,8 @@ export class OrderService {
                 const chunkResults = await Promise.all(
                   chunk.map(async (purchase) => {
                     try {
+                      // purchasePlan'e indirimli fiyatı kullanarak çağrı yap
+
                       return await this.plansService.purchasePlan(
                         purchase.userId,
                         purchase.productId,
@@ -205,6 +245,7 @@ export class OrderService {
                         undefined,
                         false,
                         paymentMethod,
+                        purchase.price, // İndirimli fiyat purchase.price içinde saklanıyor
                       );
                     } catch (error) {
                       return {
@@ -215,6 +256,7 @@ export class OrderService {
                   }),
                 );
 
+                // Sonuçları işle
                 for (const result of chunkResults) {
                   if ('error' in result) {
                     this.logger.error(
@@ -231,23 +273,70 @@ export class OrderService {
               }),
             );
 
+            // Rate limiting için kısa bir bekleme
             if (i + CONCURRENT_CHUNKS < chunks.length) {
               await new Promise((resolve) => setTimeout(resolve, 300));
             }
           }
+
+          // Kupon kullanımını kaydet (eğer varsa ve başarılıysa)
+          if (appliedCoupon && results.length > 0) {
+            try {
+              const coupon = await tx.coupon.findUnique({
+                where: { code: appliedCoupon.code },
+              });
+
+              if (coupon) {
+                // Kupon kullanım kaydı oluştur
+                await tx.couponUsage.create({
+                  data: {
+                    couponId: coupon.id,
+                    userId,
+                    orderAmount: cartSubtotal,
+                    discountAmount: discountAmount,
+                  },
+                });
+
+                // Kupon kullanım sayacını artır
+                await tx.coupon.update({
+                  where: { id: coupon.id },
+                  data: { usageCount: { increment: 1 } },
+                });
+
+                this.logger.log(
+                  `Recorded coupon usage for ${coupon.code}, new count: ${coupon.usageCount + 1}`,
+                );
+              }
+            } catch (error) {
+              this.logger.error(
+                `Failed to record coupon usage: ${error.message}`,
+                error.stack,
+              );
+              // Kupon kaydı oluşturma hatası sipariş işlemini etkilememeli
+            }
+          }
         },
         {
-          timeout: 60000,
-          maxWait: 15000,
+          timeout: 90000,
+          maxWait: 60000,
         },
       );
 
+    
       return {
         success: errors.length === 0,
         results,
         errors: errors.length > 0 ? errors : undefined,
         totalAmount: results.reduce((sum, r) => sum + r.order.amount, 0),
         processedItems: results.length,
+
+        appliedCoupon: appliedCoupon
+          ? {
+              code: appliedCoupon.code,
+              discountAmount: appliedCoupon.discountAmount,
+              discountType: appliedCoupon.discountType,
+            }
+          : undefined,
       };
     } catch (error) {
       this.logger.error(
@@ -264,4 +353,6 @@ export class OrderService {
       );
     }
   }
+
+
 }

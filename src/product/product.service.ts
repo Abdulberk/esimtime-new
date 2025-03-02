@@ -2728,17 +2728,20 @@ export class ProductService {
               regionStr.toLowerCase() === 'africa'
                 ? REGION_CONFIG['Africa'].countries // Örneğin: ["DZA", "TCD", ...]
                 : undefined;
-                const planTypeRecord = await this.databaseService.prisma.planType.findFirst({
-                  where: {
-                    policyId,
-                    validityDays,
-                    dataQuotaMb,
-                    ...(regionCountries
-                      ? { countries: { equals: [...regionCountries] } } // readonly diziyi spread operatörüyle kopyalıyoruz
-                      : { name: { contains: searchRegion, mode: 'insensitive' } }),
-                  },
-                });
-                
+            const planTypeRecord =
+              await this.databaseService.prisma.planType.findFirst({
+                where: {
+                  policyId,
+                  validityDays,
+                  dataQuotaMb,
+                  ...(regionCountries
+                    ? { countries: { equals: [...regionCountries] } } // readonly diziyi spread operatörüyle kopyalıyoruz
+                    : {
+                        name: { contains: searchRegion, mode: 'insensitive' },
+                      }),
+                },
+              });
+
             if (!planTypeRecord) {
               this.logger.warn(
                 `Row ${i}: No planType found for region='${regionStr}', ${quota.sizeGB}GB, validityDays=${validityDays}, policyId=${policyId}`,

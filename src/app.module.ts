@@ -29,6 +29,7 @@ import { CheckoutModule } from './checkout/checkout.module';
 import { PolicyModule } from './policy/policy.module';
 import { CryptoPaymentModule } from './payment/crypto/crypto.module';
 import { ContactModule } from './contact/contact.module';
+import { CouponModule } from './coupon/coupon.module';
 
 @Module({
   imports: [
@@ -60,6 +61,7 @@ import { ContactModule } from './contact/contact.module';
     PolicyModule,
     CryptoPaymentModule,
     ContactModule,
+    CouponModule,
   ],
   controllers: [AppController],
   providers: [AppService],

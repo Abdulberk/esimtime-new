@@ -62,6 +62,11 @@ export interface BulkOrderResult {
   totalAmount: number;
   processedItems: number;
   invoiceUrl?: string;
+  appliedCoupon?: {
+    code: string;
+    discountAmount: number;
+    discountType?: string;
+  };
 }
 
 export interface CartItem extends BulkOrderItemDto {
