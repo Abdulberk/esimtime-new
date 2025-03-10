@@ -30,6 +30,7 @@ import { PolicyModule } from './policy/policy.module';
 import { CryptoPaymentModule } from './payment/crypto/crypto.module';
 import { ContactModule } from './contact/contact.module';
 import { CouponModule } from './coupon/coupon.module';
+import { QueueModule } from './queue/queue.module';
 
 @Module({
   imports: [
@@ -62,6 +63,7 @@ import { CouponModule } from './coupon/coupon.module';
     CryptoPaymentModule,
     ContactModule,
     CouponModule,
+    QueueModule,
   ],
   controllers: [AppController],
   providers: [AppService],

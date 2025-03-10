@@ -10,7 +10,8 @@ export class EmailNotificationStrategy implements NotificationStrategy {
   async sendNotification(payload: NotificationPayloadDto): Promise<void> {
     await this.emailService.sendEmail(
       payload.recipient,
-      payload.subject,
+      payload.subject || 'Notification',
+      payload.message,
       payload.template,
       payload.context,
     );

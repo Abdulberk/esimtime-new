@@ -5,8 +5,13 @@ import {
   UseGuards,
   Get,
   Put,
+  Patch,
   Param,
   Req,
+  Query,
+  ParseIntPipe,
+  BadRequestException,
+  NotFoundException,
 } from '@nestjs/common';
 import { UserService } from './user.service';
 import { Prisma } from '@prisma/client';
@@ -15,10 +20,17 @@ import { UpdateCommunicationSettingsDto } from './dto/communication-settings.dto
 import { Role } from '@prisma/client';
 import { Roles } from 'src/auth/decorators/role.decorator';
 import { RoleGuard } from 'src/auth/guards/role.guard';
+import { UserFilterDto } from './dto/user-filter.dto';
+import { DatabaseService } from 'src/database/database.service';
+import { NotificationService } from 'src/notification/notification.service';
 
 @Controller('user')
 export class UserController {
-  constructor(private readonly userService: UserService) {}
+  constructor(
+    private readonly userService: UserService,
+    private readonly databaseService: DatabaseService,
+    private readonly notificationService: NotificationService,
+  ) {}
 
   @Post('/create')
   @UseGuards(JwtAuthGuard)
@@ -45,24 +57,142 @@ export class UserController {
     return this.userService.getCommunicationSettings(userId);
   }
 
-  @Put('me/preferences')
+  @Get('daily-stats')
   @UseGuards(JwtAuthGuard)
+  async getDailyStats(@Req() req: any) {
+    const userId = req?.user?.sub;
+    return this.userService.getDailyStats(userId);
+  }
+
+  @Get('/admin/users')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async findUsers(@Query() filters: UserFilterDto) {
+    return this.userService.findUsers(filters);
+  }
+
+  // Kullanıcı detaylarını getir
+  @Get('/admin/users/:userId')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async getUserDetails(@Param('userId', ParseIntPipe) userId: number) {
+    return this.userService.findById(userId);
+  }
+
+  @Patch('/admin/users/:userId/activate')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async activateUser(@Param('userId', ParseIntPipe) userId: number) {
+    return this.userService.activateUser(userId);
+  }
+
+  @Patch('/admin/users/:userId/deactivate')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async deactivateUser(@Param('userId', ParseIntPipe) userId: number) {
+    return this.userService.deactivateUser(userId);
+  }
+
+  // E-posta doğrulama
+  @Patch('/admin/users/:userId/verify-email')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async verifyUserEmail(@Param('userId', ParseIntPipe) userId: number) {
+    return this.userService.verifyUserEmail(userId);
+  }
+
+  // Kullanıcı aktivitelerini getir
+  @Get('/admin/users/:userId/activity')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async getUserActivity(
+    @Param('userId', ParseIntPipe) userId: number,
+    @Query('limit') limit: string,
+  ) {
+    const limitNum = limit ? parseInt(limit, 10) : 50;
+    return this.userService.getUserActivity(userId, limitNum);
+  }
+
+  @Get('/admin/users/:userId/payments')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async getUserPaymentHistory(
+    @Param('userId', ParseIntPipe) userId: number,
+    @Query('page') page: string,
+    @Query('limit') limit: string,
+  ) {
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 10;
+    return this.userService.getUserPaymentHistory(userId, pageNum, limitNum);
+  }
+
+  @Get('/admin/users/:userId/esims')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async getUserEsims(@Param('userId', ParseIntPipe) userId: number) {
+    return this.userService.getUserEsims(userId);
+  }
+
+  // Kullanıcının planlarını getir
+  @Get('/admin/users/:userId/plans')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async getUserPlans(
+    @Param('userId', ParseIntPipe) userId: number,
+    @Query('status') status: string,
+  ) {
+    return this.userService.getUserPlans(userId, status);
+  }
+
+  // Bakiye yönetimi
+  @Patch('/admin/users/:userId/balance')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async updateUserBalance(
+    @Param('userId', ParseIntPipe) userId: number,
+    @Body('amount') amount: number,
+    @Body('description') description: string,
+  ) {
+    if (!amount) {
+      throw new BadRequestException('Amount is required');
+    }
+    return this.userService.updateUserBalance(userId, amount);
+  }
+
+  @Patch('admin/communication-settings/:userId')
+  @Roles(Role.ADMIN) // Yetkilendirme kontrolü
   async updateCommunicationSettings(
-    @Req() req: any,
+    @Param('userId', ParseIntPipe) userId: number,
     @Body() updateSettingsDto: UpdateCommunicationSettingsDto,
   ) {
-    const userId = req?.user?.sub;
-    console.log(userId);
     return this.userService.updateCommunicationSettings(
       userId,
       updateSettingsDto,
     );
   }
 
-  @Get('daily-stats')
-  @UseGuards(JwtAuthGuard)
-  async getDailyStats(@Req() req: any) {
-    const userId = req?.user?.sub;
-    return this.userService.getDailyStats(userId);
+  @Post('admin/test-data-alert/:userId')
+  @Roles(Role.ADMIN)
+  async testDataAlert(
+    @Param('userId', ParseIntPipe) userId: number,
+    @Body() testData: { planId: number; usagePercent: number },
+  ) {
+    const plan = await this.databaseService.prisma.plan.findFirst({
+      where: {
+        id: String(testData.planId),
+        userId,
+      },
+    });
+
+    if (!plan) {
+      throw new NotFoundException('Plan not found');
+    }
+
+    await this.notificationService.notifyUserForPlanThreshold(
+      userId,
+      testData.usagePercent,
+    );
+
+    return { success: true, message: 'Test notification triggered' };
   }
 }

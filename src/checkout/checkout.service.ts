@@ -62,7 +62,7 @@ export class CheckoutService {
         })),
         userId,
         paymentMethod,
-        appliedCoupon: cart.appliedCoupon 
+        appliedCoupon: cart.appliedCoupon,
       });
 
       if (orderResult.results.length > 0) {

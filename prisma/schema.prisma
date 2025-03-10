@@ -7,6 +7,14 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum UserStatus {
+  ACTIVE
+  INACTIVE  
+  SUSPENDED
+  PENDING_VERIFICATION
+}
+
+
 model User {
   id                    Int                    @id @default(autoincrement())
   name                  String
@@ -16,8 +24,12 @@ model User {
   role                  Role                   @default(USER)
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
+   status          UserStatus    @default(ACTIVE)
+     lastLoginAt     DateTime?
+  lastLoginIp     String?
   isEmailVerified       Boolean                @default(false)
   otpSecret             String?
+   activities      UserActivity[]
   balance               AccountBalance?
   communicationSettings CommunicationSettings?
   cryptoPayments        CryptoPayment[]
@@ -227,17 +239,38 @@ model Plan {
   @@index([status])
 }
 
-model CommunicationSettings {
-  id                Int     @id @default(autoincrement())
-  userId            Int     @unique
-  notifyOn70Percent Boolean @default(false)
-  notifyOn50Percent Boolean @default(false)
-  notifyOn25Percent Boolean @default(false)
-  notifyViaEmail    Boolean @default(false)
-  notifyViaSms      Boolean @default(false)
-  user              User    @relation(fields: [userId], references: [id])
+model UserActivity {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  action       String  
+  details      Json?    
+  ipAddress    String?
+  userAgent    String?
+  createdAt    DateTime @default(now())
+  
 
+  user         User     @relation(fields: [userId], references: [id])
+  
   @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+
+model CommunicationSettings {
+  id                   Int      @id @default(autoincrement())
+  userId               Int      @unique
+  emailNotifications   Boolean  @default(true)
+  smsNotifications     Boolean  @default(false)
+  marketingEmails      Boolean  @default(true)
+  dataUsageAlerts      Boolean  @default(true)
+  dataUsageThreshold   Int      @default(80)   
+  planExpiryAlert      Boolean  @default(true)
+  planExpiryDaysAhead  Int      @default(3)   
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Ticket {

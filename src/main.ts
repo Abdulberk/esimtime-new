@@ -6,6 +6,7 @@ import { Logger, RawBodyRequest, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request, Response } from 'express';
 import * as express from 'express';
+import { BigIntSerializerInterceptor } from '@app/common/interceptors/bigint-serializer.interceptor';
 
 export interface RawBodyMiddlewareOptions {
   limit: string;
@@ -42,7 +43,7 @@ async function bootstrap() {
     }),
   );
   app.enableCors();
-
+  app.useGlobalInterceptors(new BigIntSerializerInterceptor());
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

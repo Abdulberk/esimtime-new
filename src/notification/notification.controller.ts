@@ -1,5 +1,13 @@
 // src/notification/notification.controller.ts
-import { Controller, Post, Body, UseGuards, Logger } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Body,
+  UseGuards,
+  Logger,
+  Param,
+  ParseIntPipe,
+} from '@nestjs/common';
 import { NotificationService } from './notification.service';
 import { SendActivationDetailsDto } from './dto/send-activation-details.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -11,6 +19,10 @@ import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { EmailTemplates } from './email/enums/templates.enum';
 import { NotificationType } from './dto/notification-payload.dto';
+import { InjectQueue } from '@nestjs/bull';
+import { Queue } from 'bull';
+import { Roles } from 'src/auth/decorators/role.decorator';
+import { RoleGuard } from 'src/auth/guards/role.guard';
 
 @Controller('notification')
 export class NotificationController {
@@ -22,6 +34,7 @@ export class NotificationController {
     private readonly qrCodeService: QRCodeService,
     private readonly s3Service: S3Service,
     private readonly configService: ConfigService,
+    @InjectQueue('notifications') private readonly notificationsQueue: Queue,
   ) {}
 
   private async uploadQRCodeToS3(
@@ -97,5 +110,55 @@ export class NotificationController {
       this.logger.error('Failed to send activation details:', error);
       throw error;
     }
+  }
+
+  // Admin için test endpoint'i
+  @Post('test/data-usage/:userId/:usagePercent')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles('ADMIN')
+  async testDataUsageNotification(
+    @Param('userId', ParseIntPipe) userId: number,
+    @Param('usagePercent', ParseIntPipe) usagePercent: number,
+  ) {
+    // Doğrudan bildirim gönder
+    await this.notificationService.notifyUserForPlanThreshold(
+      userId,
+      usagePercent,
+    );
+
+    return {
+      success: true,
+      message: `Test notification sent to user ${userId} with usage ${usagePercent}%`,
+    };
+  }
+
+  // Admin için test planId belirleme endpoint'i
+  @Post('test/plan-usage')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles('ADMIN')
+  async testPlanUsageNotification(
+    @Body() data: { planId: string; usagePercent: number },
+  ) {
+    const plan = await this.databaseService.prisma.plan.findUnique({
+      where: { id: data.planId },
+      include: { planType: true },
+    });
+
+    if (!plan) {
+      return { success: false, message: 'Plan not found' };
+    }
+
+    // Kuyruğa ekle
+    await this.notificationsQueue.add('data-usage-alert', {
+      userId: plan.userId,
+      planId: plan.id,
+      usagePercent: data.usagePercent,
+      planName: plan.planType?.name || 'Data Plan',
+    });
+
+    return {
+      success: true,
+      message: `Test notification queued for user ${plan.userId}, plan ${plan.id} with usage ${data.usagePercent}%`,
+    };
   }
 }

@@ -1,23 +1,38 @@
-import { IsBoolean, IsOptional } from 'class-validator';
+import { IsBoolean, IsOptional, IsInt, Min, Max } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class UpdateCommunicationSettingsDto {
   @IsOptional()
   @IsBoolean()
-  notifyOn70Percent?: boolean;
+  emailNotifications?: boolean;
 
   @IsOptional()
   @IsBoolean()
-  notifyOn50Percent?: boolean;
+  smsNotifications?: boolean;
 
   @IsOptional()
   @IsBoolean()
-  notifyOn25Percent?: boolean;
+  marketingEmails?: boolean;
 
   @IsOptional()
   @IsBoolean()
-  notifyViaEmail?: boolean;
+  dataUsageAlerts?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  @Type(() => Number)
+  dataUsageThreshold?: number;
 
   @IsOptional()
   @IsBoolean()
-  notifyViaSms?: boolean;
+  planExpiryAlert?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(30)
+  @Type(() => Number)
+  planExpiryDaysAhead?: number;
 }

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from 'src/database/database.service';
 import { Prisma } from '@prisma/client';
 import {
@@ -6,15 +6,18 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
-import { Role, User } from '.prisma/client';
+
+import { Role, User } from '@prisma/client';
 import { UpdateCommunicationSettingsDto } from './dto/communication-settings.dto';
 import axios from 'axios';
 import { ConfigService } from '@nestjs/config';
 import { subDays } from 'date-fns';
 import { UserWithBalance } from 'src/webhook/webhook.controller';
+import { UserFilterDto } from './dto/user-filter.dto';
 
 @Injectable()
 export class UserService {
+  private readonly logger = new Logger(UserService.name);
   constructor(
     private databaseService: DatabaseService,
     private configService: ConfigService,
@@ -71,13 +74,46 @@ export class UserService {
   async updateCommunicationSettings(
     userId: number,
     updateSettingsDto: UpdateCommunicationSettingsDto,
-  ) {
-    return this.databaseService.prisma.communicationSettings.update({
-      where: { userId },
-      data: updateSettingsDto,
-    });
-  }
+  ): Promise<any> {
+    try {
+      // Önce kullanıcının ayarlarının var olup olmadığını kontrol et
+      const existingSettings =
+        await this.databaseService.prisma.communicationSettings.findUnique({
+          where: { userId },
+        });
 
+      if (!existingSettings) {
+        // Ayarlar mevcut değilse, yeni bir kayıt oluştur
+        return this.databaseService.prisma.communicationSettings.create({
+          data: {
+            userId,
+            // Varsayılan değerlerle birlikte gelen DTO'daki değerleri birleştir
+            emailNotifications: updateSettingsDto.emailNotifications ?? true,
+            smsNotifications: updateSettingsDto.smsNotifications ?? false,
+            marketingEmails: updateSettingsDto.marketingEmails ?? true,
+            dataUsageAlerts: updateSettingsDto.dataUsageAlerts ?? true,
+            dataUsageThreshold: updateSettingsDto.dataUsageThreshold ?? 80,
+            planExpiryAlert: updateSettingsDto.planExpiryAlert ?? true,
+            planExpiryDaysAhead: updateSettingsDto.planExpiryDaysAhead ?? 3,
+          },
+        });
+      }
+
+      // Ayarlar mevcutsa, güncelle
+      return this.databaseService.prisma.communicationSettings.update({
+        where: { userId },
+        data: updateSettingsDto,
+      });
+    } catch (error) {
+      this.logger.error(
+        `Error updating communication settings for user ${userId}: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException(
+        'Error updating communication settings',
+      );
+    }
+  }
   async update(
     id: number,
     updateUserDto: Prisma.UserUpdateInput,
@@ -89,6 +125,7 @@ export class UserService {
       data: updateUserDto,
     });
 
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { password, ...result } = updatedProfile;
     return result;
   }
@@ -135,6 +172,10 @@ export class UserService {
           id: id,
         },
       });
+
+      if (!user) {
+        throw new NotFoundException(`User with ID ${id} not found`);
+      }
       return user;
     } catch (error) {
       throw new InternalServerErrorException(error.message);
@@ -250,5 +291,294 @@ export class UserService {
     } catch (error) {
       throw new InternalServerErrorException('Error fetching account balance');
     }
+  }
+
+  async findUsers(filters: UserFilterDto) {
+    const {
+      name,
+      email,
+      phone,
+      role,
+      isEmailVerified,
+      status,
+      createdFrom,
+      createdTo,
+      minBalance,
+      maxBalance,
+      page = 1,
+      limit = 10,
+      sortBy = 'createdAt',
+      sortDirection = 'desc',
+    } = filters;
+
+    try {
+      // Filtreleri oluştur
+      const where: Prisma.UserWhereInput = {};
+
+      if (name) {
+        where.name = { contains: name, mode: Prisma.QueryMode.insensitive };
+      }
+
+      if (email) {
+        where.email = { contains: email, mode: Prisma.QueryMode.insensitive };
+      }
+
+      if (phone) {
+        where.phone = { contains: phone };
+      }
+
+      if (role && role.length > 0) {
+        where.role = { in: role };
+      }
+
+      if (isEmailVerified !== undefined) {
+        where.isEmailVerified = isEmailVerified;
+      }
+
+      if (status) {
+        where.status = status;
+      }
+
+      if (createdFrom || createdTo) {
+        where.createdAt = {};
+        if (createdFrom) {
+          where.createdAt.gte = createdFrom;
+        }
+        if (createdTo) {
+          where.createdAt.lte = createdTo;
+        }
+      }
+
+      // Bakiye filtresi için düzeltilmiş kod
+      if (minBalance !== undefined || maxBalance !== undefined) {
+        // Önce filtre nesnesini oluştur
+        const balanceFilter: Prisma.FloatFilter = {};
+
+        if (minBalance !== undefined) {
+          balanceFilter.gte = minBalance;
+        }
+
+        if (maxBalance !== undefined) {
+          balanceFilter.lte = maxBalance;
+        }
+
+        // Sonra filtre nesnesini atama yap
+        where.balance = {
+          balance: balanceFilter,
+        };
+      }
+
+      // Toplam kayıt sayısını hesapla
+      const total = await this.databaseService.prisma.user.count({ where });
+
+      // Kullanıcıları getir
+      const users = await this.databaseService.prisma.user.findMany({
+        where,
+        include: {
+          balance: true, // AccountBalance modeline bağlantı
+          customer: {
+            select: {
+              id: true,
+              mayaId: true,
+              firstName: true,
+              lastName: true,
+              country: true,
+            },
+          },
+          esims: {
+            select: {
+              id: true,
+              iccid: true,
+              status: true,
+            },
+            take: 5,
+          },
+          plans: {
+            select: {
+              id: true,
+              status: true,
+              startTime: true,
+              endTime: true,
+            },
+            take: 5,
+            orderBy: { createdAt: 'desc' },
+          },
+        },
+        skip: (page - 1) * limit,
+        take: limit,
+        orderBy: { [sortBy]: sortDirection },
+      });
+
+      return {
+        data: users,
+        meta: {
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit),
+        },
+      };
+    } catch (error) {
+      this.logger.error(`Error finding users: ${error.message}`, error.stack);
+      throw new InternalServerErrorException('Error retrieving users');
+    }
+  }
+
+  // 2. Kullanıcı Durumu Yönetimi
+  async activateUser(userId: number): Promise<User> {
+    const user = await this.databaseService.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new NotFoundException(`User with ID ${userId} not found`);
+    }
+
+    return this.databaseService.prisma.user.update({
+      where: { id: userId },
+      data: { status: 'ACTIVE' },
+    });
+  }
+
+  async deactivateUser(userId: number): Promise<User> {
+    const user = await this.databaseService.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new NotFoundException(`User with ID ${userId} not found`);
+    }
+
+    return this.databaseService.prisma.user.update({
+      where: { id: userId },
+      data: { status: 'INACTIVE' },
+    });
+  }
+
+  async verifyUserEmail(userId: number): Promise<User> {
+    const user = await this.databaseService.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new NotFoundException(`User with ID ${userId} not found`);
+    }
+
+    return this.databaseService.prisma.user.update({
+      where: { id: userId },
+      data: { isEmailVerified: true },
+    });
+  }
+
+  async getUserActivity(userId: number, limit: number = 50) {
+    const user = await this.databaseService.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new NotFoundException(`User with ID ${userId} not found`);
+    }
+
+    // Bu metod, varsayımsal bir "UserActivity" tablosundan veri çekecektir
+    // Bu tabloyu schema.prisma'ya eklemek gerekir
+    return this.databaseService.prisma.$queryRaw`
+      SELECT * FROM "UserActivity" 
+      WHERE "userId" = ${userId} 
+      ORDER BY "createdAt" DESC 
+      LIMIT ${limit}
+    `;
+  }
+
+  async getUserPlans(userId: number, status?: string) {
+    const user = await this.databaseService.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new NotFoundException(`User with ID ${userId} not found`);
+    }
+
+    const where: Prisma.PlanWhereInput = { userId };
+
+    if (status) {
+      where.status = status as any;
+    }
+
+    return this.databaseService.prisma.plan.findMany({
+      where,
+      include: {
+        esim: true,
+        planType: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async getUserPaymentHistory(
+    userId: number,
+    page: number = 1,
+    limit: number = 10,
+  ) {
+    const user = await this.databaseService.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new NotFoundException(`User with ID ${userId} not found`);
+    }
+
+    const total = await this.databaseService.prisma.order.count({
+      where: { userId },
+    });
+
+    const payments = await this.databaseService.prisma.order.findMany({
+      where: { userId },
+      include: {
+        product: {
+          select: {
+            templateName: true,
+            price: true,
+          },
+        },
+      },
+      skip: (page - 1) * limit,
+      take: limit,
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return {
+      data: payments,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
+
+  async getUserEsims(userId: number) {
+    const user = await this.databaseService.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new NotFoundException(`User with ID ${userId} not found`);
+    }
+
+    return this.databaseService.prisma.esim.findMany({
+      where: { userId },
+      include: {
+        plan: {
+          select: {
+            id: true,
+            status: true,
+            startTime: true,
+            endTime: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
   }
 }

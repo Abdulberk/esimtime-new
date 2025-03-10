@@ -322,7 +322,6 @@ export class OrderService {
         },
       );
 
-    
       return {
         success: errors.length === 0,
         results,
@@ -353,6 +352,4 @@ export class OrderService {
       );
     }
   }
-
-
 }

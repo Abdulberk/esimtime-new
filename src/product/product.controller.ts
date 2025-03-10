@@ -9,11 +9,9 @@ import {
   Patch,
   Logger,
   InternalServerErrorException,
-  NotFoundException,
-  BadRequestException,
   Delete,
 } from '@nestjs/common';
-import { ProductService, REGION_CONFIG } from './product.service';
+import { ProductService } from './product.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { CreateProductTemplateDTO } from './dto/create-product.dto';
 import { FilterProductDTO } from './dto/filter-products.dto';
@@ -22,7 +20,6 @@ import { RoleGuard } from 'src/auth/guards/role.guard';
 import { Roles } from 'src/auth/decorators/role.decorator';
 import { ToggleShowcaseDTO } from './dto/toggle-showcase.dto';
 import { DatabaseService } from 'src/database/database.service';
-import { UnlimitedSyncRequest } from './types/unlimited-sync.types';
 import * as path from 'path';
 
 @Controller('product')
@@ -226,7 +223,7 @@ export class ProductController {
     );
     this.logger.log(`Reading XLSX from: ${filePath}`);
 
-    const testCountries = ['Afghanistan', 'Albania'];
+    const testCountries = ['Papua New Guinea'];
 
     return this.productService.updateProductPricesFromXlsx(
       filePath,
