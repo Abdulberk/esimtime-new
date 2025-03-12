@@ -44,6 +44,8 @@ model User {
    createdPolicies Policy[] @relation("PolicyCreatedBy")
   updatedPolicies Policy[] @relation("PolicyUpdatedBy")
   couponUsages    CouponUsage[]
+  userMessages    UserMessage[]
+  notifications   UserNotification[]
 
   @@index([email])
   @@index([name])
@@ -552,4 +554,31 @@ model CouponUsage {
 enum DiscountType {
   PERCENTAGE
   FIXED_AMOUNT
+}
+
+
+model UserMessage {
+  id          String   @id @default(cuid())
+  userId      Int
+  subject     String
+  content     String   @db.Text
+  sendEmail   Boolean  @default(true)
+  sendSms     Boolean  @default(false)
+  sendInApp   Boolean  @default(true)
+  priority    String   @default("NORMAL")
+  status      String   @default("PENDING") // PENDING, SENT, DELIVERED, FAILED
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id])
+}
+
+model UserNotification {
+  id        String   @id @default(cuid())
+  userId    Int
+  title     String
+  content   String   @db.Text
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id])
 }

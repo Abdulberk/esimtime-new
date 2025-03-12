@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "UserMessage" ADD COLUMN     "priority" TEXT NOT NULL DEFAULT 'NORMAL',
+ALTER COLUMN "status" SET DEFAULT 'PENDING';

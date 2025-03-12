@@ -23,6 +23,7 @@ import { RoleGuard } from 'src/auth/guards/role.guard';
 import { UserFilterDto } from './dto/user-filter.dto';
 import { DatabaseService } from 'src/database/database.service';
 import { NotificationService } from 'src/notification/notification.service';
+import { SendUserMessageDto } from './dto/send-user-message.dto';
 
 @Controller('user')
 export class UserController {
@@ -194,5 +195,62 @@ export class UserController {
     );
 
     return { success: true, message: 'Test notification triggered' };
+  }
+
+  @Put('me/preferences')
+  @UseGuards(JwtAuthGuard)
+  async updateMyCommunicationSettings(
+    @Req() req: any,
+    @Body() updateSettingsDto: UpdateCommunicationSettingsDto,
+  ) {
+    const userId = req?.user?.sub;
+    return this.userService.updateCommunicationSettings(
+      userId,
+      updateSettingsDto,
+    );
+  }
+
+  @Get('me/activity')
+  @UseGuards(JwtAuthGuard)
+  async getMyActivity(@Req() req: any, @Query('limit') limit: string) {
+    const userId = req?.user?.sub;
+    const limitNum = limit ? parseInt(limit, 10) : 50;
+    return this.userService.getUserActivity(userId, limitNum);
+  }
+
+  @Post('me/test-notification')
+  @UseGuards(JwtAuthGuard)
+  async testMyNotification(@Req() req: any) {
+    const userId = req?.user?.sub;
+    return this.notificationService.sendTestNotification(userId);
+  }
+
+  @Post('admin/users/:userId/send-message')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async sendMessageToUser(
+    @Param('userId', ParseIntPipe) userId: number,
+    @Body() messageDto: SendUserMessageDto,
+  ) {
+    return this.userService.sendMessageToUser(userId, messageDto);
+  }
+
+  @Get('me/notifications')
+  @UseGuards(JwtAuthGuard)
+  async getMyNotifications(
+    @Req() req: any,
+    @Query('includeRead') includeRead: boolean,
+    @Query('page') page: string,
+    @Query('limit') limit: string,
+  ) {
+    const userId = req?.user?.sub;
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 20;
+    return this.userService.getUserNotifications(
+      userId,
+      includeRead === true,
+      pageNum,
+      limitNum,
+    );
   }
 }

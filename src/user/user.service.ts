@@ -14,13 +14,18 @@ import { ConfigService } from '@nestjs/config';
 import { subDays } from 'date-fns';
 import { UserWithBalance } from 'src/webhook/webhook.controller';
 import { UserFilterDto } from './dto/user-filter.dto';
+import { SendUserMessageDto } from './dto/send-user-message.dto';
+import { InjectQueue } from '@nestjs/bull';
+import { Queue } from 'bull';
 
 @Injectable()
 export class UserService {
   private readonly logger = new Logger(UserService.name);
+
   constructor(
     private databaseService: DatabaseService,
     private configService: ConfigService,
+    @InjectQueue('notifications') private readonly notificationsQueue: Queue,
   ) {}
   async create(createUserDto: Prisma.UserCreateInput): Promise<Partial<User>> {
     try {
@@ -580,5 +585,105 @@ export class UserService {
       },
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  async sendMessageToUser(
+    userId: number,
+    messageDto: SendUserMessageDto,
+  ): Promise<any> {
+    try {
+      // Kullanıcıyı bul
+      const user = await this.databaseService.prisma.user.findUnique({
+        where: { id: userId },
+      });
+
+      if (!user) {
+        throw new NotFoundException(`User with ID ${userId} not found`);
+      }
+
+      // Mesajı veritabanına kaydet
+      const savedMessage = await this.databaseService.prisma.userMessage.create(
+        {
+          data: {
+            userId,
+            subject: messageDto.subject,
+            content: messageDto.message,
+            sendEmail: messageDto.sendEmail,
+            sendSms: messageDto.sendSms,
+            sendInApp: messageDto.sendInApp,
+            priority: messageDto.priority,
+            status: 'PENDING',
+          },
+        },
+      );
+
+      // Mesajı kuyruğa ekle
+      await this.notificationsQueue.add(
+        'user-message',
+        { userId, messageId: savedMessage.id },
+        {
+          priority:
+            messageDto.priority === 'HIGH'
+              ? 1
+              : messageDto.priority === 'NORMAL'
+                ? 5
+                : 10,
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 5000 },
+        },
+      );
+
+      return {
+        success: true,
+        messageId: savedMessage.id,
+        status: 'QUEUED',
+      };
+    } catch (error) {
+      this.logger.error(
+        `Error queueing message for user ${userId}: ${error.message}`,
+        error.stack,
+      );
+      throw error;
+    }
+  }
+
+  async getUserNotifications(
+    userId: number,
+    includeRead: boolean = false,
+    page: number = 1,
+    limit: number = 20,
+  ): Promise<any> {
+    const where: Prisma.UserNotificationWhereInput = { userId };
+
+    if (!includeRead) {
+      where.isRead = false;
+    }
+
+    const total = await this.databaseService.prisma.userNotification.count({
+      where,
+    });
+
+    const notifications =
+      await this.databaseService.prisma.userNotification.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+      });
+
+    return {
+      data: notifications,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+        unreadCount: includeRead
+          ? await this.databaseService.prisma.userNotification.count({
+              where: { userId, isRead: false },
+            })
+          : total,
+      },
+    };
   }
 }
