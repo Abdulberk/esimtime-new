@@ -1537,7 +1537,7 @@ export class ProductService {
 
       const countryMapping: { [key: string]: string[] } = {
         ANT: ['CUW', 'ANT', 'SXM', 'MAF', 'BLM'],
-        GBR: ['GBR', 'GGY', 'JEY', 'IMN'],
+        GBR: ['GBR'],
         USA: ['USA', 'PRI', 'VIR'],
       };
 
