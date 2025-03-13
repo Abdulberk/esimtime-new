@@ -64,4 +64,46 @@ export class EmailService {
       throw error;
     }
   }
+
+  /**
+   * Template kullanmadan düz metin veya HTML e-posta gönderir
+   */
+  async sendPlainEmail(
+    to: string | { email: string },
+    subject: string,
+    content: string,
+    isHtml: boolean = true,
+  ): Promise<void> {
+    try {
+      // Email alıcısını normalize et
+      let recipientEmail: string;
+      if (typeof to === 'string') {
+        recipientEmail = to;
+      } else if (to && typeof to === 'object' && to.email) {
+        recipientEmail = to.email;
+      } else {
+        throw new Error('Invalid recipient format: Email is required');
+      }
+
+      // Düz metin veya HTML içerik olarak gönder
+      const mailOptions: any = {
+        to: recipientEmail,
+        subject: subject,
+      };
+
+      // İçerik türünü ayarla
+      if (isHtml) {
+        mailOptions.html = content;
+      } else {
+        mailOptions.text = content;
+      }
+
+      console.log(`Sending plain email to ${recipientEmail}`);
+      await this.mailService.sendMail(mailOptions);
+      console.log(`Plain email sent successfully to ${recipientEmail}`);
+    } catch (error) {
+      console.error('Error sending plain email:', error);
+      throw error;
+    }
+  }
 }

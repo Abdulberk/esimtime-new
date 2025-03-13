@@ -61,36 +61,55 @@ export class NotificationProcessor {
   async handleUserMessage(job: Job) {
     const { userId, messageId } = job.data;
     try {
+      this.logger.log(`Processing user message ${messageId} for user ${userId}`);
+      
       // UserMessage'ı getir
       const message = await this.databaseService.prisma.userMessage.findUnique({
         where: { id: messageId },
         include: { user: true },
       });
+      
       if (!message) {
         throw new Error(`Message with ID ${messageId} not found`);
       }
       
-      // Email gönderilmesi gerekiyorsa (template belirtmeden)
-      if (message.sendEmail && message.user.email) {
+      // Email gönder - şablonlu olarak
+      if (message.sendEmail && message.user && message.user.email) {
+        this.logger.log(`Sending email to ${message.user.email}`);
+        
         await this.notificationService.sendNotification({
           recipient: message.user.email,
           subject: message.subject,
           message: message.content,
           type: NotificationType.EMAIL,
-
+          // Şablon ve içerik
+          template: 'notification',
+          context: {
+            subject: message.subject,
+            message: message.content
+          }
         });
+        
+        this.logger.log(`Email sent successfully to ${message.user.email}`);
       }
       
-      // SMS için
-      if (message.sendSms && message.user.phone) {
+      // SMS gönder
+      if (message.sendSms && message.user && message.user.phone) {
+        this.logger.log(`Sending SMS to ${message.user.phone}`);
+        
         await this.notificationService.sendNotification({
           recipient: message.user.phone,
           message: message.content,
           type: NotificationType.SMS,
         });
+        
+        this.logger.log(`SMS sent successfully to ${message.user.phone}`);
       }
       
+      // In-app bildirim oluştur
       if (message.sendInApp) {
+        this.logger.log(`Creating in-app notification for user ${userId}`);
+        
         await this.databaseService.prisma.userNotification.create({
           data: {
             userId: message.userId,
@@ -99,6 +118,8 @@ export class NotificationProcessor {
             isRead: false,
           }
         });
+        
+        this.logger.log(`In-app notification created successfully`);
       }
       
       // Mesaj durumunu güncelle
@@ -106,12 +127,24 @@ export class NotificationProcessor {
         where: { id: messageId },
         data: { status: 'SENT' },
       });
+      
+      this.logger.log(`Message ${messageId} processed successfully`);
     } catch (error) {
-      // Hata durumunda mesajı failed olarak işaretle
-      await this.databaseService.prisma.userMessage.update({
-        where: { id: messageId },
-        data: { status: 'FAILED' },
-      });
+      this.logger.error(
+        `Error processing user message ${messageId}: ${error.message}`,
+        error.stack
+      );
+      
+      // Hata durumunda mesajı FAILED olarak işaretle
+      try {
+        await this.databaseService.prisma.userMessage.update({
+          where: { id: messageId },
+          data: { status: 'FAILED' },
+        });
+      } catch (updateError) {
+        this.logger.error(`Failed to update message status: ${updateError.message}`);
+      }
+      
       throw error;
     }
   }

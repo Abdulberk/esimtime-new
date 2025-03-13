@@ -16,4 +16,14 @@ export class EmailNotificationStrategy implements NotificationStrategy {
       payload.context,
     );
   }
+
+  async sendPlainNotification(payload: NotificationPayloadDto): Promise<void> {
+    await this.emailService.sendPlainEmail(
+      payload.recipient,
+      payload.subject || 'Notification',
+      payload.message,
+      true // HTML olarak gönder
+    );
+  }
+  
 }

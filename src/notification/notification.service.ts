@@ -141,7 +141,6 @@ export class NotificationService {
     userId: number,
   ): Promise<{ success: boolean; message: string }> {
     try {
-     
       const user = await this.databaseService.prisma.user.findUnique({
         where: { id: userId },
         include: { communicationSettings: true },
@@ -151,7 +150,6 @@ export class NotificationService {
         throw new Error(`User not found: ${userId}`);
       }
 
-     
       const htmlMessage = `
       <html>
       <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
@@ -171,7 +169,6 @@ export class NotificationService {
       </html>
     `;
 
-  
       await this.sendNotifications(userId, htmlMessage);
 
       return {
@@ -184,6 +181,26 @@ export class NotificationService {
         success: false,
         message: `Failed to send test notification: ${error.message}`,
       };
+    }
+  }
+
+  /**
+   * Template kullanmadan e-posta bildirimi gönderir
+   */
+  async sendPlainNotification(payload: NotificationPayloadDto): Promise<void> {
+    const strategy = this.strategies.get(payload.type);
+    if (!strategy) {
+      throw new Error('Invalid notification type');
+    }
+
+    if (payload.type === NotificationType.EMAIL) {
+      // Email stratejisi için özel yöntem kullan
+      await (strategy as EmailNotificationStrategy).sendPlainNotification(
+        payload,
+      );
+    } else {
+      // Diğer bildirim türleri için normal metodu kullan
+      await strategy.sendNotification(payload);
     }
   }
 }

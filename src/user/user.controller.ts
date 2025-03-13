@@ -24,6 +24,8 @@ import { UserFilterDto } from './dto/user-filter.dto';
 import { DatabaseService } from 'src/database/database.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { SendUserMessageDto } from './dto/send-user-message.dto';
+import { ConfigService } from '@nestjs/config';
+import * as nodemailer from 'nodemailer';
 
 @Controller('user')
 export class UserController {
@@ -31,6 +33,7 @@ export class UserController {
     private readonly userService: UserService,
     private readonly databaseService: DatabaseService,
     private readonly notificationService: NotificationService,
+    private readonly configService: ConfigService,
   ) {}
 
   @Post('/create')
@@ -252,5 +255,91 @@ export class UserController {
       pageNum,
       limitNum,
     );
+  }
+
+  @Post('admin/direct-mail')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async sendDirectMail(
+    @Body() data: { userId: number; subject: string; message: string },
+  ) {
+    try {
+      // Kullanıcıyı bul
+      const user = await this.databaseService.prisma.user.findUnique({
+        where: { id: data.userId },
+        select: { id: true, email: true, name: true },
+      });
+
+      if (!user) {
+        throw new NotFoundException(`User with ID ${data.userId} not found`);
+      }
+
+      if (!user.email) {
+        throw new BadRequestException('User does not have an email address');
+      }
+
+      // Mesajı kaydet
+      const messageRecord =
+        await this.databaseService.prisma.userMessage.create({
+          data: {
+            userId: user.id,
+            subject: data.subject,
+            content: data.message,
+            sendEmail: true,
+            sendInApp: true,
+            priority: 'HIGH',
+            status: 'PENDING',
+          },
+        });
+
+      // In-app notification oluştur
+      await this.databaseService.prisma.userNotification.create({
+        data: {
+          userId: user.id,
+          title: data.subject,
+          content: data.message,
+          isRead: false,
+        },
+      });
+
+      // Doğrudan nodemailer kullan
+      const transporter = nodemailer.createTransport({
+        host: this.configService.get('SMTP_HOST'),
+        port: parseInt(this.configService.get('SMTP_PORT')),
+        secure: false, // true for 465, false for other ports
+        auth: {
+          user: this.configService.get('AWS_SES_SMTP_USERNAME'),
+          pass: this.configService.get('AWS_SES_SMTP_PASSWORD'),
+        },
+      });
+
+      // Mail gönder
+      const info = await transporter.sendMail({
+        from: this.configService.get('EMAIL_SENDER'),
+        to: user.email,
+        subject: data.subject,
+        html: data.message,
+      });
+
+      // Mesaj durumunu güncelle
+      await this.databaseService.prisma.userMessage.update({
+        where: { id: messageRecord.id },
+        data: { status: 'SENT' },
+      });
+
+      return {
+        success: true,
+        messageId: messageRecord.id,
+        emailInfo: info.messageId,
+        recipientEmail: user.email,
+      };
+    } catch (error) {
+      console.error('Direct mail error:', error);
+      return {
+        success: false,
+        error: error.message,
+        stack: error.stack,
+      };
+    }
   }
 }
