@@ -57,33 +57,31 @@ export class NotificationProcessor {
     }
   }
 
-  // src/queue/processors/notification.processor.ts içine ekleyin
   @Process('user-message')
   async handleUserMessage(job: Job) {
     const { userId, messageId } = job.data;
-
     try {
       // UserMessage'ı getir
       const message = await this.databaseService.prisma.userMessage.findUnique({
         where: { id: messageId },
         include: { user: true },
       });
-
       if (!message) {
         throw new Error(`Message with ID ${messageId} not found`);
       }
-
-      // Email gönderilmesi gerekiyorsa
+      
+      // Email gönderilmesi gerekiyorsa (template belirtmeden)
       if (message.sendEmail && message.user.email) {
         await this.notificationService.sendNotification({
           recipient: message.user.email,
           subject: message.subject,
           message: message.content,
           type: NotificationType.EMAIL,
+
         });
       }
-
-      // SMS gönderilmesi gerekiyorsa
+      
+      // SMS için
       if (message.sendSms && message.user.phone) {
         await this.notificationService.sendNotification({
           recipient: message.user.phone,
@@ -91,7 +89,7 @@ export class NotificationProcessor {
           type: NotificationType.SMS,
         });
       }
-
+      
       if (message.sendInApp) {
         await this.databaseService.prisma.userNotification.create({
           data: {
@@ -102,7 +100,7 @@ export class NotificationProcessor {
           }
         });
       }
-
+      
       // Mesaj durumunu güncelle
       await this.databaseService.prisma.userMessage.update({
         where: { id: messageId },
