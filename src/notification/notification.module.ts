@@ -12,6 +12,8 @@ import { JwtModule } from '@nestjs/jwt';
 import { S3Module } from 'src/s3/s3.module';
 import { QrcodeModule } from 'src/qrcode/qrcode.module';
 import { QueueModule } from 'src/queue/queue.module';
+import { SSEService } from './sse/sse.service';
+import { SSEController } from './sse/sse.controller';
 
 @Module({
   imports: [
@@ -29,8 +31,9 @@ import { QueueModule } from 'src/queue/queue.module';
     EmailNotificationStrategy,
     SmsNotificationStrategy,
     PushNotificationStrategy,
+    SSEService,
   ],
-  exports: [NotificationService],
-  controllers: [NotificationController],
+  exports: [NotificationService, SSEService],
+  controllers: [NotificationController, SSEController],
 })
 export class NotificationModule {}
