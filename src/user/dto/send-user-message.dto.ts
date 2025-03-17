@@ -1,10 +1,16 @@
 // src/user/dto/send-user-message.dto.ts
-import { IsNotEmpty, IsString, IsBoolean, IsOptional, IsEnum } from 'class-validator';
+import {
+  IsNotEmpty,
+  IsString,
+  IsBoolean,
+  IsOptional,
+  IsEnum,
+} from 'class-validator';
 
 export enum MessagePriority {
   LOW = 'LOW',
   NORMAL = 'NORMAL',
-  HIGH = 'HIGH'
+  HIGH = 'HIGH',
 }
 
 export class SendUserMessageDto {
@@ -15,19 +21,19 @@ export class SendUserMessageDto {
   @IsNotEmpty()
   @IsString()
   message: string;
-  
+
   @IsBoolean()
   @IsOptional()
   sendEmail: boolean = true;
-  
+
   @IsBoolean()
   @IsOptional()
   sendSms: boolean = false;
-  
+
   @IsBoolean()
   @IsOptional()
   sendInApp: boolean = true;
-  
+
   @IsEnum(MessagePriority)
   @IsOptional()
   priority: MessagePriority = MessagePriority.NORMAL;

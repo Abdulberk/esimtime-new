@@ -22,8 +22,7 @@ export class EmailNotificationStrategy implements NotificationStrategy {
       payload.recipient,
       payload.subject || 'Notification',
       payload.message,
-      true // HTML olarak gönder
+      true, // HTML olarak gönder
     );
   }
-  
 }

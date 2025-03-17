@@ -76,13 +76,12 @@ export class UserController {
   }
 
   @Get('/admin/users/:userId/balance')
-@UseGuards(JwtAuthGuard, RoleGuard)
-@Roles(Role.ADMIN)
-async getUserBalance(@Param('userId', ParseIntPipe) userId: number) {
-  const balance = await this.userService.getUserBalance(userId);
-  return { balance };
-}
-
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async getUserBalance(@Param('userId', ParseIntPipe) userId: number) {
+    const balance = await this.userService.getUserBalance(userId);
+    return { balance };
+  }
 
   @Get('/admin/users/:userId')
   @UseGuards(JwtAuthGuard, RoleGuard)

@@ -130,8 +130,6 @@ export class NotificationProcessor {
         });
 
         this.logger.log(`In-app notification created and sent via SSE`);
-
-      
       }
 
       // Mesaj durumunu güncelle
