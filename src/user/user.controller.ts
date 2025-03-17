@@ -12,6 +12,7 @@ import {
   ParseIntPipe,
   BadRequestException,
   NotFoundException,
+  DefaultValuePipe,
 } from '@nestjs/common';
 import { UserService } from './user.service';
 import { Prisma } from '@prisma/client';
@@ -82,10 +83,29 @@ export class UserController {
     const query = queryParams.query || '';
 
     const limit = queryParams.limit || 5;
-    
+
     return this.userService.searchUsers(query, limit);
   }
 
+  @Get('/admin/quicksearch')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async quickSearchUsers(
+    @Query('q') query: string,
+    @Query(
+      'size',
+      new DefaultValuePipe(5),
+      new ParseIntPipe({ optional: true }),
+    )
+    size?: number,
+  ) {
+    try {
+      const safeSize = size && !isNaN(size) && size > 0 ? size : 5;
+      return this.userService.searchUsers(query || '', safeSize);
+    } catch (error) {
+      return { data: [], meta: { total: 0, error: error.message } };
+    }
+  }
 
   @Get('/admin/users/:userId/balance')
   @UseGuards(JwtAuthGuard, RoleGuard)
