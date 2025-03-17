@@ -464,15 +464,23 @@ export class UserService {
   }
 
 
-  async searchUsers(query: string, limit: number = 5) {
+  async searchUsers(query: string, limitParam: any = 5) {
     try {
+     
+      const limit = typeof limitParam === 'string' 
+        ? parseInt(limitParam, 10) 
+        : Number(limitParam);
+      
+   
+      const safeLimit = (!isNaN(limit) && limit > 0) ? limit : 5;
+      
       if (!query || query.trim().length === 0) {
         return { data: [], meta: { total: 0 } };
       }
       
       const searchTerm = query.trim();
       
-   
+  
       const where: Prisma.UserWhereInput = {
         OR: [
           { name: { contains: searchTerm, mode: Prisma.QueryMode.insensitive } },
@@ -482,7 +490,6 @@ export class UserService {
       
       const total = await this.databaseService.prisma.user.count({ where });
       
-     
       const users = await this.databaseService.prisma.user.findMany({
         where,
         select: {
@@ -498,7 +505,7 @@ export class UserService {
             },
           },
         },
-        take: limit,
+        take: safeLimit,
         orderBy: { name: 'asc' },
       });
       

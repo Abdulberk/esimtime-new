@@ -78,12 +78,12 @@ export class UserController {
   @Get('/admin/users/search')
   @UseGuards(JwtAuthGuard, RoleGuard)
   @Roles(Role.ADMIN)
-  async searchUsers(
-    @Query('query') query: string, 
-    @Query('limit') limitStr?: string
-  ) {
-    const limit = limitStr ? parseInt(limitStr, 10) : 5;
-    return this.userService.searchUsers(query, isNaN(limit) ? 5 : limit);
+  async searchUsers(@Query() queryParams) {
+    const query = queryParams.query || '';
+
+    const limit = queryParams.limit || 5;
+    
+    return this.userService.searchUsers(query, limit);
   }
 
 
