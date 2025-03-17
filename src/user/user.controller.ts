@@ -75,6 +75,17 @@ export class UserController {
     return this.userService.findUsers(filters);
   }
 
+  @Get('/admin/users/search')
+@UseGuards(JwtAuthGuard, RoleGuard)
+@Roles(Role.ADMIN)
+async searchUsers(
+  @Query('query') query: string, 
+  @Query('limit') limit = '5'
+) {
+  return this.userService.searchUsers(query, parseInt(limit, 10));
+}
+
+
   @Get('/admin/users/:userId/balance')
   @UseGuards(JwtAuthGuard, RoleGuard)
   @Roles(Role.ADMIN)

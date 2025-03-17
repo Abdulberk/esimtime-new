@@ -463,7 +463,58 @@ export class UserService {
     }
   }
 
-  // 2. Kullanıcı Durumu Yönetimi
+
+  async searchUsers(query: string, limit: number = 5) {
+    try {
+      if (!query || query.trim().length === 0) {
+        return { data: [], meta: { total: 0 } };
+      }
+      
+      const searchTerm = query.trim();
+      
+   
+      const where: Prisma.UserWhereInput = {
+        OR: [
+          { name: { contains: searchTerm, mode: Prisma.QueryMode.insensitive } },
+          { email: { contains: searchTerm, mode: Prisma.QueryMode.insensitive } },
+        ],
+      };
+      
+      const total = await this.databaseService.prisma.user.count({ where });
+      
+     
+      const users = await this.databaseService.prisma.user.findMany({
+        where,
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          status: true,
+          createdAt: true,
+          balance: {
+            select: {
+              balance: true,
+            },
+          },
+        },
+        take: limit,
+        orderBy: { name: 'asc' },
+      });
+      
+      return {
+        data: users,
+        meta: {
+          total,
+        },
+      };
+    } catch (error) {
+      this.logger.error(`Error searching users: ${error.message}`, error.stack);
+      throw new InternalServerErrorException('Error searching users');
+    }
+  }
+
+
   async activateUser(userId: number): Promise<User> {
     const user = await this.databaseService.prisma.user.findUnique({
       where: { id: userId },
