@@ -298,6 +298,44 @@ export class UserService {
     }
   }
 
+  async getUserBalance(userId: number): Promise<number> {
+    try {
+    
+      const user = await this.databaseService.prisma.user.findUnique({
+        where: { id: userId },
+      });
+      
+      if (!user) {
+        throw new NotFoundException(`User with ID ${userId} not found`);
+      }
+      
+  
+      const accountBalance = await this.databaseService.prisma.accountBalance.findUnique({
+        where: { userId: userId },
+      });
+      
+  
+      if (!accountBalance) {
+        return 0;
+      }
+      
+     
+      await this.databaseService.prisma.userActivity.create({
+        data: {
+          userId: userId,
+          action: 'BALANCE_CHECKED',
+          details: { checkedBy: 'ADMIN' },
+        }
+      });
+      
+      return accountBalance.balance;
+    } catch (error) {
+      this.logger.error(`Error getting user balance: ${error.message}`, error.stack);
+      throw new InternalServerErrorException('Error retrieving user balance');
+    }
+  }
+
+
   async findUsers(filters: UserFilterDto) {
     const {
       name,
