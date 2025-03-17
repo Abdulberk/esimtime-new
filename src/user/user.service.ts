@@ -315,35 +315,27 @@ export class UserService {
       sortBy = 'createdAt',
       sortDirection = 'desc',
     } = filters;
-
     try {
-      // Filtreleri oluştur
+  
       const where: Prisma.UserWhereInput = {};
-
       if (name) {
         where.name = { contains: name, mode: Prisma.QueryMode.insensitive };
       }
-
       if (email) {
         where.email = { contains: email, mode: Prisma.QueryMode.insensitive };
       }
-
       if (phone) {
         where.phone = { contains: phone };
       }
-
       if (role && role.length > 0) {
         where.role = { in: role };
       }
-
       if (isEmailVerified !== undefined) {
         where.isEmailVerified = isEmailVerified;
       }
-
       if (status) {
         where.status = status;
       }
-
       if (createdFrom || createdTo) {
         where.createdAt = {};
         if (createdFrom) {
@@ -353,34 +345,47 @@ export class UserService {
           where.createdAt.lte = createdTo;
         }
       }
+      
 
-      // Bakiye filtresi için düzeltilmiş kod
       if (minBalance !== undefined || maxBalance !== undefined) {
-        // Önce filtre nesnesini oluştur
         const balanceFilter: Prisma.FloatFilter = {};
-
         if (minBalance !== undefined) {
           balanceFilter.gte = minBalance;
         }
-
         if (maxBalance !== undefined) {
           balanceFilter.lte = maxBalance;
         }
-
-        // Sonra filtre nesnesini atama yap
+        
+     
         where.balance = {
-          balance: balanceFilter,
+          is: {
+            balance: balanceFilter,
+          },
         };
       }
-
-      // Toplam kayıt sayısını hesapla
+      
+     
       const total = await this.databaseService.prisma.user.count({ where });
-
-      // Kullanıcıları getir
+      
+     
+      let orderByQuery = {};
+      if (sortBy === 'balance') {
+    
+        orderByQuery = {
+          balance: {
+            balance: sortDirection
+          }
+        };
+      } else {
+       
+        orderByQuery = { [sortBy]: sortDirection };
+      }
+      
+    
       const users = await this.databaseService.prisma.user.findMany({
         where,
         include: {
-          balance: true, // AccountBalance modeline bağlantı
+          balance: true, 
           customer: {
             select: {
               id: true,
@@ -411,9 +416,9 @@ export class UserService {
         },
         skip: (page - 1) * limit,
         take: limit,
-        orderBy: { [sortBy]: sortDirection },
+        orderBy: orderByQuery, 
       });
-
+      
       return {
         data: users,
         meta: {
