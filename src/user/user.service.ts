@@ -17,6 +17,7 @@ import { UserFilterDto } from './dto/user-filter.dto';
 import { SendUserMessageDto } from './dto/send-user-message.dto';
 import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
+import { SSEService } from 'src/notification/sse/sse.service';
 
 @Injectable()
 export class UserService {
@@ -26,6 +27,7 @@ export class UserService {
     private databaseService: DatabaseService,
     private configService: ConfigService,
     @InjectQueue('notifications') private readonly notificationsQueue: Queue,
+    private readonly sseService: SSEService,
   ) {}
   async create(createUserDto: Prisma.UserCreateInput): Promise<Partial<User>> {
     try {
@@ -777,5 +779,85 @@ export class UserService {
           : total,
       },
     };
+  }
+
+  async markNotificationAsRead(
+    userId: number,
+    notificationId: string,
+  ): Promise<any> {
+    try {
+      // First check if the notification exists and belongs to the user
+      const notification = await this.databaseService.prisma.userNotification.findFirst({
+        where: {
+          id: notificationId,
+          userId: userId,
+        },
+      });
+
+      if (!notification) {
+        throw new NotFoundException('Notification not found');
+      }
+
+      // Update the notification to mark it as read
+      const updatedNotification = await this.databaseService.prisma.userNotification.update({
+        where: { id: notificationId },
+        data: { isRead: true, updatedAt: new Date() },
+      });
+
+      // Send SSE notification to client about the updated notification
+      this.sseService.sendNotificationToUser(userId, {
+        type: 'NOTIFICATION_READ',
+        notificationId: notificationId,
+        timestamp: new Date().toISOString(),
+      });
+
+      return {
+        success: true,
+        notification: updatedNotification,
+      };
+    } catch (error) {
+      this.logger.error(
+        `Error marking notification as read: ${error.message}`,
+        error.stack,
+      );
+      throw error;
+    }
+  }
+
+  async markAllNotificationsAsRead(userId: number): Promise<any> {
+    try {
+      // Update all unread notifications for the user
+      const result = await this.databaseService.prisma.userNotification.updateMany({
+        where: {
+          userId: userId,
+          isRead: false,
+        },
+        data: {
+          isRead: true,
+          updatedAt: new Date(),
+        },
+      });
+
+      // Send SSE notification to client that all notifications have been read
+      if (result.count > 0) {
+        this.sseService.sendNotificationToUser(userId, {
+          type: 'ALL_NOTIFICATIONS_READ',
+          count: result.count,
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      return {
+        success: true,
+        count: result.count,
+        message: `${result.count} notifications marked as read`,
+      };
+    } catch (error) {
+      this.logger.error(
+        `Error marking all notifications as read: ${error.message}`,
+        error.stack,
+      );
+      throw error;
+    }
   }
 }

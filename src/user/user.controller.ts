@@ -296,6 +296,23 @@ export class UserController {
     );
   }
 
+  @Patch('me/notifications/:id/read')
+  @UseGuards(JwtAuthGuard)
+  async markNotificationAsRead(
+    @Req() req: any,
+    @Param('id') notificationId: string,
+  ) {
+    const userId = req?.user?.sub;
+    return this.userService.markNotificationAsRead(userId, notificationId);
+  }
+
+  @Patch('me/notifications/read-all')
+  @UseGuards(JwtAuthGuard)
+  async markAllNotificationsAsRead(@Req() req: any) {
+    const userId = req?.user?.sub;
+    return this.userService.markAllNotificationsAsRead(userId);
+  }
+
   @Post('admin/direct-mail')
   @UseGuards(JwtAuthGuard, RoleGuard)
   @Roles(Role.ADMIN)
