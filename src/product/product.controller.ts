@@ -10,6 +10,10 @@ import {
   Logger,
   InternalServerErrorException,
   Delete,
+  DefaultValuePipe,
+  ParseIntPipe,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
 import { ProductService } from './product.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
@@ -21,6 +25,19 @@ import { Roles } from 'src/auth/decorators/role.decorator';
 import { ToggleShowcaseDTO } from './dto/toggle-showcase.dto';
 import { DatabaseService } from 'src/database/database.service';
 import * as path from 'path';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  BulkFixedPriceUpdateDto,
+  BulkPercentagePriceUpdateDto,
+  BulkStatusUpdateDto,
+} from './dto/bulk-pricing.dto';
+import {
+  CreateProductGroupDto,
+  UpdateProductGroupDto,
+} from './dto/product-group.dto';
+import { CreatePlanVariantsDto } from './dto/create-plan-variants.dto';
+import { CreateMultiPlanDto } from './dto/create-multi-plan.dto';
+import { ApplyTemplateToCountriesDto, PlanVariantTemplateDto } from './dto/variant-template.dto';
 
 @Controller('product')
 export class ProductController {
@@ -308,5 +325,93 @@ export class ProductController {
   @Post('sync-africa-plans')
   async syncAfricaPlans(): Promise<string> {
     return this.productService.syncAfricaPlanTypesFromMaya();
+  }
+
+  @Get('admin/plan-types')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async getAllPlanTypes(
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
+    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number,
+    @Query('sortBy') sortBy: string = 'createdAt',
+    @Query('sortDirection') sortDirection: 'asc' | 'desc' = 'desc',
+    @Query('search') search?: string,
+  ) {
+    return this.productService.getAllPlanTypes({
+      page,
+      limit,
+      sortBy,
+      sortDirection,
+      search,
+    });
+  }
+
+  // Aktif plan tiplerini listeleme (bir eSIM'e tanımlanmış)
+  @Get('admin/plan-types/active')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async getActivePlanTypes(
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
+    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number,
+  ) {
+    return this.productService.getActivePlanTypes(page, limit);
+  }
+
+  // Yeni plan oluşturma (çoklu varyantlarla)
+  @Post('admin/create-multiple')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async createMultiplePlans(@Body() createMultiPlanDto: CreateMultiPlanDto) {
+    return this.productService.createMultiplePlans(createMultiPlanDto);
+  }
+
+  @Post('admin/variant-templates')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async createVariantTemplate(@Body() dto: PlanVariantTemplateDto) {
+    return this.productService.createVariantTemplate(dto);
+  }
+
+  // Şablonu ülkelere uygulama
+  @Post('admin/apply-template')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async applyTemplateToCountries(@Body() dto: ApplyTemplateToCountriesDto) {
+    return this.productService.applyTemplateToCountries(dto);
+  }
+
+  // Mevcut şablonları listeleme
+  @Get('admin/variant-templates')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async getVariantTemplates() {
+    return this.productService.getVariantTemplates();
+  }
+
+  // Belirli şablonu getirme
+  @Get('admin/variant-templates/:id')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async getVariantTemplate(@Param('id') id: string) {
+    return this.productService.getVariantTemplate(id);
+  }
+
+  // Şablonu güncelleme
+  @Patch('admin/variant-templates/:id')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async updateVariantTemplate(
+    @Param('id') id: string,
+    @Body() dto: PlanVariantTemplateDto,
+  ) {
+    return this.productService.updateVariantTemplate(id, dto);
+  }
+
+  // Şablonu silme
+  @Delete('admin/variant-templates/:id')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async deleteVariantTemplate(@Param('id') id: string) {
+    return this.productService.deleteVariantTemplate(id);
   }
 }

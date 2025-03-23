@@ -38,6 +38,19 @@ import {
   UnlimitedSyncSummary,
 } from './types/unlimited-sync.types';
 import * as XLSX from 'xlsx';
+import {
+  CountryMode,
+  CreateMultiPlanDto,
+  GroupType,
+} from './dto/create-multi-plan.dto';
+import { PriceAdjustmentStrategy } from './dto/price-adjustment-strategy.enum';
+import {
+  PolicyType,
+  selectPolicyIdForDataSize,
+  getPolicyDescription,
+  getPolicyNameById,
+} from './constants/traffic-policies.contants';
+import { ApplyTemplateToCountriesDto, CountrySelectionMode, PlanPriceStrategy, PlanVariantTemplateDto } from './dto/variant-template.dto';
 
 const AFRICA_COUNTRIES: string[] = [
   'DZA',
@@ -3126,4 +3139,990 @@ export class ProductService {
 
     return `Synced ${syncedCount} Africa plan type(s) from Maya.`;
   }
+
+  async getAllPlanTypes(options: {
+    page: number;
+    limit: number;
+    sortBy: string;
+    sortDirection: 'asc' | 'desc';
+    search?: string;
+  }): Promise<{ data: any[]; meta: any }> {
+    try {
+      const { page, limit, sortBy, sortDirection, search } = options;
+
+      const where: Prisma.PlanTypeWhereInput = {};
+      if (search) {
+        where.OR = [
+          { name: { contains: search, mode: 'insensitive' } },
+          { policyName: { contains: search, mode: 'insensitive' } },
+        ];
+      }
+
+      const total = await this.databaseService.prisma.planType.count({ where });
+      const planTypes = await this.databaseService.prisma.planType.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
+        orderBy: { [sortBy]: sortDirection },
+      });
+
+      return {
+        data: planTypes,
+        meta: {
+          total,
+          page,
+          limit,
+          lastPage: Math.ceil(total / limit),
+        },
+      };
+    } catch (error) {
+      this.logger.error('Error fetching plan types:', error);
+      throw new InternalServerErrorException('Failed to fetch plan types');
+    }
+  }
+
+  async getActivePlanTypes(
+    page: number,
+    limit: number,
+  ): Promise<{ data: any[]; meta: any }> {
+    try {
+      // Aktif olarak kullanılan plan tiplerini bul (en az bir esime tanımlanmış)
+      const activePlanTypeIds = await this.databaseService.prisma.plan.findMany(
+        {
+          select: {
+            planTypeId: true,
+          },
+          distinct: ['planTypeId'],
+        },
+      );
+
+      const planTypeIds = activePlanTypeIds.map((item) => item.planTypeId);
+
+      const total = await this.databaseService.prisma.planType.count({
+        where: {
+          id: { in: planTypeIds },
+        },
+      });
+
+      const planTypes = await this.databaseService.prisma.planType.findMany({
+        where: {
+          id: { in: planTypeIds },
+        },
+        skip: (page - 1) * limit,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          _count: {
+            select: { plans: true },
+          },
+        },
+      });
+
+      // Aktif plan tipleri için kullanım istatistikleri ekle
+      const enrichedPlanTypes = await Promise.all(
+        planTypes.map(async (planType) => {
+          return {
+            ...planType,
+            usageCount: planType._count.plans,
+          };
+        }),
+      );
+
+      return {
+        data: enrichedPlanTypes,
+        meta: {
+          total,
+          page,
+          limit,
+          lastPage: Math.ceil(total / limit),
+        },
+      };
+    } catch (error) {
+      this.logger.error('Error fetching active plan types:', error);
+      throw new InternalServerErrorException(
+        'Failed to fetch active plan types',
+      );
+    }
+  }
+
+  /**
+   * Çoklu plan ve varyantlar oluşturma
+   * Bu metot, birden fazla ülke, veri boyutu ve süre varyantı için planlar oluşturur
+   */
+  async createMultiplePlans(
+    dto: CreateMultiPlanDto,
+  ): Promise<{ success: boolean; createdPlans: number; details: any[] }> {
+    const details = [];
+    let createdCount = 0;
+
+    try {
+      // Seçilen ülkeler
+      let countries: string[] = [];
+      if (dto.countryMode === CountryMode.SPECIFIC) {
+        countries = dto.countries || [];
+      } else {
+        // Tüm ülkeleri getir
+        const allCountries = await this.getAvailableCountries();
+        countries = allCountries.map((c) => c.alpha3);
+      }
+
+      // Grup oluştur veya mevcut grubu kullan
+      let groupId = dto.groupId;
+      if (
+        !groupId &&
+        dto.newGroup &&
+        (dto.groupType === GroupType.GROUP || dto.groupType === GroupType.BOTH)
+      ) {
+        try {
+          const newGroup =
+            await this.databaseService.prisma.productGroup.create({
+              data: {
+                name: dto.newGroup.name,
+                description: dto.newGroup.description || '',
+                isRegional: false,
+              },
+            });
+          groupId = newGroup.id;
+          this.logger.log(
+            `Created new product group: ${newGroup.name} (ID: ${newGroup.id})`,
+          );
+        } catch (error) {
+          this.logger.error('Failed to create product group:', error);
+        }
+      }
+
+      // Veri boyutu varyantları - varsayılan olarak DTO'dan veya tek 1GB
+      const dataVariants = dto.dataVariants || [1];
+
+      // Her ülke için döngü
+      for (const country of countries) {
+        // Her veri boyutu (GB) için döngü
+        for (const dataSizeGB of dataVariants) {
+          // GB çarpanı (varsayılan olarak GB boyutunun kendisi)
+          const gbMultiplier =
+            dto.gbPriceMultipliers?.[dataSizeGB.toString()] || dataSizeGB;
+
+          // Veri boyutuna göre ayarlanmış baz fiyat
+          const sizeAdjustedBasePrice = dto.basePrice * gbMultiplier;
+
+          // MB cinsinden veri kotası
+          const dataQuotaMb = dataSizeGB * 1000;
+
+          // Veri boyutuna göre doğru policy ID'yi seç
+          // GÜNCELLEME: PolicyType kullanımı
+          const policyId = this.getPolicyIdForDataSize(
+            dataSizeGB,
+            dto.policyType,
+          );
+
+          // GÜNCELLEME: Policy adını ve açıklamasını al
+          const policyName = getPolicyNameById(policyId);
+          const policyDescription = getPolicyDescription(policyId);
+
+          this.logger.log(
+            `Selected policy ${policyName} (${policyId}): ${policyDescription} for ${dataSizeGB}GB`,
+          );
+
+          // Her geçerlilik süresi için döngü
+          for (const validityDays of dto.validityOptions) {
+            // Uyarlanmış varyant adı oluştur
+            const countryName = this.getCountryName(country);
+            const variantName = `${countryName} ${dataSizeGB}GB - ${validityDays} Days`;
+
+            // Maya API'deki karşılık için validity offset
+            const mayaValidityDays = this.getValidityOffset(validityDays);
+
+            // Fiyat hesaplama
+            const price = this.calculatePriceByValidity(
+              sizeAdjustedBasePrice,
+              validityDays,
+              dto.priceAdjustmentStrategy,
+              {
+                dailyPriceIncrement: dto.dailyPriceIncrement,
+                referenceDay: dto.referenceDay,
+                customAdjustments: dto.customPriceAdjustments,
+              },
+            );
+
+            try {
+              // ÖNEMLİ: Önce aynı parametrelerle mevcut bir plan tipini kontrol et
+              const existingPlanType =
+                await this.databaseService.prisma.planType.findFirst({
+                  where: {
+                    AND: [
+                      { countries: { equals: [country] } },
+                      { dataQuotaMb: dataQuotaMb },
+                      { validityDays: mayaValidityDays },
+                      { policyId: policyId },
+                    ],
+                  },
+                });
+
+              let planType;
+
+              if (existingPlanType) {
+                // Mevcut plan tipini kullan
+                this.logger.log(
+                  `Using existing plan type: ${existingPlanType.name} (ID: ${existingPlanType.id})`,
+                );
+                planType = existingPlanType;
+              } else {
+                // Yeni plan tipi oluştur
+                this.logger.log(`Creating new plan type: ${variantName}`);
+                const planTypeData = await this.createMayaPlanTypeForAdmin({
+                  name: variantName,
+                  dataQuotaMb: dataQuotaMb,
+                  validityDays: mayaValidityDays,
+                  countries: [country],
+                  policyId: policyId,
+                });
+
+                // DB'ye yeni plan tipini kaydet
+                planType = await this.databaseService.prisma.planType.create({
+                  data: {
+                    id: planTypeData.uid,
+                    name: planTypeData.name,
+                    dataQuotaMb: planTypeData.data_quota_mb,
+                    validityDays: planTypeData.validity_days,
+                    countries: planTypeData.countries_enabled,
+                    policyId: planTypeData.policy_id,
+                    policyName: planTypeData.policy_name || policyDescription, // GÜNCELLEME: Açıklama ekle
+                    uid: planTypeData.uid,
+                  },
+                });
+              }
+
+              // Şimdi planType'a sahip olduğumuza göre, ProductTemplate oluştur veya güncelle
+              // Önce bu plan tipine bağlı mevcut bir ürün şablonu var mı kontrol et
+              const existingTemplate =
+                await this.databaseService.prisma.productTemplate.findFirst({
+                  where: { planTypeId: planType.id },
+                });
+
+              const countryDetails = this.mapCountryCodesToDetails([
+                country,
+              ])[0];
+              const randomImageUrl =
+                await this.s3Service.getRandomImageFromFolder(
+                  'product/covers/',
+                );
+
+              let productTemplate;
+
+              if (existingTemplate) {
+                // Mevcut şablonu güncelle
+                productTemplate =
+                  await this.databaseService.prisma.productTemplate.update({
+                    where: { id: existingTemplate.id },
+                    data: {
+                      templateName: variantName,
+                      region: countryDetails?.alpha2 || country.substring(0, 2),
+                      validCountry: [country],
+                      price: price,
+                      inShowCase: dto.inShowCase,
+                      primaryImageUrl: randomImageUrl,
+                      description: dto.description,
+                    },
+                  });
+
+                this.logger.log(
+                  `Updated existing product template: ${productTemplate.id}`,
+                );
+              } else {
+                // Yeni şablon oluştur
+                productTemplate =
+                  await this.databaseService.prisma.productTemplate.create({
+                    data: {
+                      templateName: variantName,
+                      templateGroup: 'LOCAL',
+                      region: countryDetails?.alpha2 || country.substring(0, 2),
+                      validCountry: [country],
+                      trafficPolicyId: policyId,
+                      trafficPolicyName:
+                        planType.policyName || policyDescription, // GÜNCELLEME: Açıklama ekle
+                      maxDataAllowance: dataQuotaMb,
+                      validityDays: mayaValidityDays,
+                      price: price,
+                      slug: await this.generateUniqueSlug(variantName),
+                      planTypeId: planType.id,
+                      inShowCase: dto.inShowCase,
+                      primaryImageUrl: randomImageUrl,
+                      description: dto.description,
+                    },
+                  });
+
+                this.logger.log(
+                  `Created new product template: ${productTemplate.id}`,
+                );
+              }
+
+              // Eğer grup seçildiyse gruba ekle
+              // (Bu kısımda değişiklik yok)
+              if (
+                (dto.groupType === GroupType.GROUP ||
+                  dto.groupType === GroupType.BOTH) &&
+                groupId
+              ) {
+                try {
+                  // Önce bu ürün zaten gruba ekli mi kontrol et
+                  const existingGroupProduct =
+                    await this.databaseService.prisma.productGroupProduct.findFirst(
+                      {
+                        where: {
+                          groupId,
+                          productId: productTemplate.id,
+                        },
+                      },
+                    );
+
+                  if (!existingGroupProduct) {
+                    await this.databaseService.prisma.productGroupProduct.create(
+                      {
+                        data: {
+                          groupId,
+                          productId: productTemplate.id,
+                        },
+                      },
+                    );
+                    this.logger.log(
+                      `Added product ${productTemplate.id} to group ${groupId}`,
+                    );
+                  } else {
+                    this.logger.log(
+                      `Product ${productTemplate.id} already in group ${groupId}`,
+                    );
+                  }
+                } catch (error) {
+                  this.logger.error(
+                    `Failed to add product to group: ${error.message}`,
+                  );
+                }
+              }
+
+              // GÜNCELLEME: policyType ve açıklama eklendi
+              details.push({
+                country,
+                countryName,
+                dataSizeGB,
+                validityDays,
+                planTypeId: planType.id,
+                productId: productTemplate.id,
+                policyId: policyId,
+                policyType: dto.policyType,
+                policyDescription: policyDescription,
+                status: 'success',
+                price,
+                isNew: existingPlanType === null || existingTemplate === null,
+              });
+
+              createdCount++;
+            } catch (error) {
+              this.logger.error(
+                `Failed to create/update plan for ${country}, ${dataSizeGB}GB, ${validityDays} days:`,
+                error,
+              );
+              details.push({
+                country,
+                countryName: this.getCountryName(country),
+                dataSizeGB,
+                validityDays,
+                status: 'failed',
+                error: error.message || 'Unknown error',
+              });
+            }
+          }
+        }
+      }
+
+      return {
+        success: createdCount > 0,
+        createdPlans: createdCount,
+        details,
+      };
+    } catch (error) {
+      this.logger.error('Error in createMultiplePlans:', error);
+      throw new InternalServerErrorException(
+        'Failed to create/update multiple plans',
+      );
+    }
+  }
+
+  private getPolicyIdForDataSize(
+    sizeGb: number,
+    policyType?: PolicyType,
+  ): number {
+    return selectPolicyIdForDataSize(sizeGb, policyType);
+  }
+
+  private getCountryName(countryCode: string): string {
+    try {
+      // Özel ülke kodları için
+      const specialCountries = {
+        XKX: 'Kosovo',
+        ANT: 'Netherlands Antilles',
+      };
+
+      if (specialCountries[countryCode]) {
+        return specialCountries[countryCode];
+      }
+
+      const alpha2 = countries.alpha3ToAlpha2(countryCode);
+      if (!alpha2) return countryCode;
+
+      const name = countries.getName(alpha2, 'en', { select: 'official' });
+      return name || countryCode;
+    } catch (error) {
+      this.logger.warn(`Error getting country name for code: ${countryCode}`);
+      return countryCode;
+    }
+  }
+
+  private calculatePriceByValidity(
+    basePrice: number,
+    days: number,
+    strategy: PriceAdjustmentStrategy = PriceAdjustmentStrategy.PREDEFINED,
+    options?: {
+      dailyPriceIncrement?: number;
+      referenceDay?: number;
+      customAdjustments?: Record<string, number>;
+    },
+  ): number {
+    // Önceden tanımlanmış ayarlamaları kullan
+    if (strategy === PriceAdjustmentStrategy.PREDEFINED) {
+      const adjustment = DAY_ADJUSTMENT[days] || 0;
+      return basePrice + adjustment;
+    }
+
+    // Doğrusal strateji (günlük artış/azalış)
+    if (strategy === PriceAdjustmentStrategy.LINEAR) {
+      const referenceDay = options?.referenceDay || 10;
+      const dailyIncrement = options?.dailyPriceIncrement || 0.1;
+
+      const dayDifference = days - referenceDay;
+      const priceAdjustment = dayDifference * dailyIncrement;
+
+      return basePrice + priceAdjustment;
+    }
+
+    // Özel fiyat ayarlamaları
+    if (strategy === PriceAdjustmentStrategy.CUSTOM) {
+      const customAdjustments = options?.customAdjustments || {};
+      const adjustment = customAdjustments[days.toString()] || 0;
+
+      return basePrice + adjustment;
+    }
+
+    return basePrice;
+  }
+
+  private getValidityOffset(days: number): number {
+    return VALIDITY_OFFSET[days] || days;
+  }
+
+  private async createMayaPlanTypeForAdmin(params: {
+    name: string;
+    dataQuotaMb: number;
+    validityDays: number;
+    countries: string[];
+    policyId: number;
+  }): Promise<any> {
+    try {
+      const response = await axios.post(
+        'https://api.maya.net/connectivity/v1/plan-type',
+        {
+          name: params.name,
+          data_quota_mb: params.dataQuotaMb,
+          validity_days: params.validityDays,
+          countries_enabled: params.countries,
+          policy_id: params.policyId,
+        },
+        {
+          headers: {
+            Authorization: this.configService.get<string>('MAYA_AUTH_TOKEN'),
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+
+      if (response.status !== 201) {
+        throw new Error(
+          `Failed to create plan type in Maya: ${response.data.message || 'Unknown error'}`,
+        );
+      }
+
+      return response.data.plan_type;
+    } catch (error) {
+      this.logger.error('Error creating Maya plan type:', error);
+      if (error.response && error.response.data) {
+        throw new Error(
+          `Maya API error: ${error.response.data.message || JSON.stringify(error.response.data)}`,
+        );
+      }
+      throw error;
+    }
+  }
+
+
+  async createVariantTemplate(dto: PlanVariantTemplateDto): Promise<any> {
+    try {
+      const template = await this.databaseService.prisma.planVariantTemplate.create({
+        data: {
+          templateName: dto.templateName,
+          description: dto.description,
+          dataVariants: dto.dataVariants,
+          validityVariants: dto.validityVariants,
+          policyType: dto.policyType,
+          priceStrategy: dto.priceStrategy,
+          basePricePerGb: dto.basePricePerGb,
+          gbMultipliers: dto.gbMultipliers ? JSON.stringify(dto.gbMultipliers) : null,
+          validityModifiers: dto.validityModifiers ? JSON.stringify(dto.validityModifiers) : null,
+          fixedPrices: dto.fixedPrices ? JSON.stringify(dto.fixedPrices) : null,
+          discountGroup: dto.discountGroup,
+          inShowCase: dto.inShowCase,
+          planDescription: dto.planDescription,
+        }
+      });
+      
+      return {
+        success: true,
+        templateId: template.id,
+        template: {
+          ...template,
+          gbMultipliers: template.gbMultipliers ? JSON.parse(template.gbMultipliers as string) : null,
+          validityModifiers: template.validityModifiers ? JSON.parse(template.validityModifiers as string) : null,
+          fixedPrices: template.fixedPrices ? JSON.parse(template.fixedPrices as string) : null,
+        }
+      };
+    } catch (error) {
+      this.logger.error('Error creating variant template:', error);
+      throw new InternalServerErrorException('Failed to create variant template');
+    }
+  }
+
+  // Şablonu ülkelere uygulama
+async applyTemplateToCountries(dto: ApplyTemplateToCountriesDto): Promise<any> {
+  try {
+    // 1. Şablonu veritabanından al
+    const template = await this.databaseService.prisma.planVariantTemplate.findUnique({
+      where: { id: dto.templateId }
+    });
+    
+    if (!template) {
+      throw new NotFoundException(`Template with ID ${dto.templateId} not found`);
+    }
+    
+    // 2. Hedef ülkeleri belirle
+    let targetCountries: string[] = [];
+    
+    if (dto.selectionMode === CountrySelectionMode.SPECIFIC) {
+      targetCountries = dto.countries || [];
+    } 
+    else if (dto.selectionMode === CountrySelectionMode.REGION) {
+      targetCountries = await this.getCountriesInRegions(dto.regions || []);
+    }
+    else if (dto.selectionMode === CountrySelectionMode.ALL) {
+      const allCountries = await this.getAvailableCountries();
+      targetCountries = allCountries.map(c => c.alpha3);
+    }
+    
+    if (targetCountries.length === 0) {
+      throw new BadRequestException('No target countries specified');
+    }
+    
+    // 3. Ürün grubu oluştur (istenirse)
+    let groupId = null;
+    if (dto.createProductGroup && dto.newGroup) {
+      const newGroup = await this.databaseService.prisma.productGroup.create({
+        data: {
+          name: dto.newGroup.name,
+          description: dto.newGroup.description || '',
+          isRegional: false,
+        }
+      });
+      groupId = newGroup.id;
+    }
+    
+    // 4. Şablonu her ülkeye uygula
+    const results = {
+      created: 0,
+      updated: 0,
+      skipped: 0,
+      details: [] as any[]
+    };
+    
+    // Fiyat verileri çözümleme
+    const priceStrategy = template.priceStrategy as PlanPriceStrategy;
+    const basePricePerGb = template.basePricePerGb;
+    const gbMultipliers = template.gbMultipliers ? JSON.parse(template.gbMultipliers as string) : {};
+    const validityModifiers = template.validityModifiers ? JSON.parse(template.validityModifiers as string) : {};
+    const fixedPrices = template.fixedPrices ? JSON.parse(template.fixedPrices as string) : {};
+    
+    // Her ülke için
+    for (const country of targetCountries) {
+      const countryName = this.getCountryName(country);
+      
+      // Her veri boyutu için
+      for (const dataSizeGB of template.dataVariants) {
+        const dataQuotaMb = dataSizeGB * 1000;
+        
+        // Veri boyutuna göre politika ID'sini belirle
+        const policyId = this.getPolicyIdForDataSize(dataSizeGB, template.policyType as PolicyType);
+        const policyName = getPolicyNameById(policyId);
+        const policyDescription = getPolicyDescription(policyId);
+        
+        // Her geçerlilik süresi için
+        for (const validityDay of template.validityVariants) {
+          // Maya API validityDays değeri
+          const mayaValidityDays = this.getValidityOffset(validityDay);
+          
+          // Fiyat hesaplama
+          let price = 0;
+          
+          if (priceStrategy === PlanPriceStrategy.PER_GB && basePricePerGb) {
+            // GB-bazlı fiyatlandırma
+            const gbModifier = gbMultipliers[dataSizeGB.toString()] || 1;
+            const validityModifier = validityModifiers[validityDay.toString()] || 0;
+            price = (basePricePerGb * dataSizeGB * gbModifier) + validityModifier;
+          } 
+          else if (priceStrategy === PlanPriceStrategy.FIXED) {
+            // Sabit fiyatlandırma
+            price = fixedPrices?.[dataSizeGB.toString()]?.[validityDay.toString()] || 0;
+            
+            if (price <= 0) {
+              this.logger.warn(`No fixed price found for ${dataSizeGB}GB/${validityDay}days, skipping...`);
+              results.skipped++;
+              continue;
+            }
+          }
+          
+          // Variant adı oluştur
+          const variantName = `${countryName} ${dataSizeGB}GB - ${validityDay} Days`;
+          
+          try {
+            // Mevcut plan tipi kontrolü
+            const existingPlanType = await this.databaseService.prisma.planType.findFirst({
+              where: {
+                AND: [
+                  { countries: { equals: [country] } },
+                  { dataQuotaMb: dataQuotaMb },
+                  { validityDays: mayaValidityDays },
+                  { policyId: policyId },
+                ],
+              },
+            });
+            
+            let planType;
+            if (existingPlanType) {
+              planType = existingPlanType;
+            } else {
+              // Yeni plan tipi oluştur
+              const planTypeData = await this.createMayaPlanTypeForAdmin({
+                name: variantName,
+                dataQuotaMb: dataQuotaMb,
+                validityDays: mayaValidityDays,
+                countries: [country],
+                policyId: policyId,
+              });
+              
+              planType = await this.databaseService.prisma.planType.create({
+                data: {
+                  id: planTypeData.uid,
+                  name: planTypeData.name,
+                  dataQuotaMb: planTypeData.data_quota_mb,
+                  validityDays: planTypeData.validity_days,
+                  countries: planTypeData.countries_enabled,
+                  policyId: planTypeData.policy_id,
+                  policyName: planTypeData.policy_name || policyDescription,
+                  uid: planTypeData.uid,
+                },
+              });
+            }
+            
+            // Şablona bağlı ürün şablonu kontrolü
+            const existingTemplate = await this.databaseService.prisma.productTemplate.findFirst({
+              where: { planTypeId: planType.id },
+            });
+            
+            const countryDetails = this.mapCountryCodesToDetails([country])[0];
+            const randomImageUrl = await this.s3Service.getRandomImageFromFolder('product/covers/');
+            
+            let productTemplate;
+            if (existingTemplate) {
+              // Mevcut ürünü güncelle (eğer istenirse)
+              if (dto.updateExistingProducts) {
+                productTemplate = await this.databaseService.prisma.productTemplate.update({
+                  where: { id: existingTemplate.id },
+                  data: {
+                    templateName: variantName,
+                    region: countryDetails?.alpha2 || country.substring(0, 2),
+                    validCountry: [country],
+                    price: price,
+                    inShowCase: template.inShowCase,
+                    primaryImageUrl: randomImageUrl,
+                    description: template.planDescription,
+                  },
+                });
+                results.updated++;
+              } else {
+                productTemplate = existingTemplate;
+                results.skipped++;
+              }
+            } else {
+              // Yeni ürün şablonu oluştur
+              productTemplate = await this.databaseService.prisma.productTemplate.create({
+                data: {
+                  templateName: variantName,
+                  templateGroup: 'LOCAL',
+                  region: countryDetails?.alpha2 || country.substring(0, 2),
+                  validCountry: [country],
+                  trafficPolicyId: policyId,
+                  trafficPolicyName: planType.policyName || policyDescription,
+                  maxDataAllowance: dataQuotaMb,
+                  validityDays: mayaValidityDays,
+                  price: price,
+                  slug: await this.generateUniqueSlug(variantName),
+                  planTypeId: planType.id,
+                  inShowCase: template.inShowCase,
+                  primaryImageUrl: randomImageUrl,
+                  description: template.planDescription,
+                },
+              });
+              results.created++;
+            }
+            
+            // Ürün-Şablon ilişkisi oluştur/güncelle
+            await this.databaseService.prisma.templateProductRelation.upsert({
+              where: {
+                templateId_productId: {
+                  templateId: template.id,
+                  productId: productTemplate.id
+                }
+              },
+              update: {},
+              create: {
+                templateId: template.id,
+                productId: productTemplate.id
+              }
+            });
+            
+            // Ürünü gruba ekle (eğer grup oluşturulduysa)
+            if (groupId) {
+              await this.addProductToGroup(productTemplate.id, groupId);
+            }
+            
+            // Detaylara ekle
+            results.details.push({
+              country,
+              countryName,
+              dataSizeGB,
+              validityDays: validityDay,
+              planTypeId: planType.id,
+              productId: productTemplate.id,
+              policyId,
+              policyDescription,
+              status: 'success',
+              price,
+              isNew: existingTemplate === null,
+            });
+          } catch (error) {
+            this.logger.error(
+              `Failed to process variant for ${country}, ${dataSizeGB}GB, ${validityDay} days:`,
+              error,
+            );
+            
+            results.details.push({
+              country,
+              countryName,
+              dataSizeGB,
+              validityDays: validityDay,
+              status: 'failed',
+              error: error.message || 'Unknown error',
+            });
+            
+            results.skipped++;
+          }
+        }
+      }
+    }
+    
+    return {
+      success: true,
+      ...results,
+      targetCountriesCount: targetCountries.length,
+      totalVariants: template.dataVariants.length * template.validityVariants.length * targetCountries.length,
+    };
+  } catch (error) {
+    this.logger.error('Error applying variant template:', error);
+    throw error instanceof HttpException 
+      ? error 
+      : new InternalServerErrorException('Failed to apply variant template');
+  }
+}
+
+private async getCountriesInRegions(regions: string[]): Promise<string[]> {
+  const allCountries: string[] = [];
+  
+  for (const region of regions) {
+    if (REGION_CONFIG[region as keyof typeof REGION_CONFIG]) {
+      allCountries.push(...REGION_CONFIG[region as keyof typeof REGION_CONFIG].countries);
+    }
+  }
+  
+  // Tekrarlı ülkeleri temizle
+  return [...new Set(allCountries)];
+}
+
+private async addProductToGroup(productId: number, groupId: number): Promise<void> {
+  try {
+    // Önce bu ürün-grup ilişkisi var mı kontrol et
+    const existingRelation = await this.databaseService.prisma.productGroupProduct.findFirst({
+      where: {
+        groupId,
+        productId,
+      },
+    });
+    
+    if (!existingRelation) {
+      await this.databaseService.prisma.productGroupProduct.create({
+        data: {
+          groupId,
+          productId,
+        },
+      });
+    }
+  } catch (error) {
+    this.logger.error(`Failed to add product ${productId} to group ${groupId}:`, error);
+  }
+}
+
+// Şablonları listeleme
+async getVariantTemplates(): Promise<any> {
+  try {
+    const templates = await this.databaseService.prisma.planVariantTemplate.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: {
+        _count: {
+          select: { productRelations: true }
+        }
+      }
+    });
+    
+    return templates.map(template => ({
+      ...template,
+      productsCount: template._count.productRelations,
+      gbMultipliers: template.gbMultipliers ? JSON.parse(template.gbMultipliers as string) : null,
+      validityModifiers: template.validityModifiers ? JSON.parse(template.validityModifiers as string) : null,
+      fixedPrices: template.fixedPrices ? JSON.parse(template.fixedPrices as string) : null,
+    }));
+  } catch (error) {
+    this.logger.error('Error fetching variant templates:', error);
+    throw new InternalServerErrorException('Failed to fetch variant templates');
+  }
+}
+
+// Belirli şablonu getirme
+async getVariantTemplate(id: string): Promise<any> {
+  try {
+    const template = await this.databaseService.prisma.planVariantTemplate.findUnique({
+      where: { id },
+      include: {
+        productRelations: {
+          include: {
+            product: true
+          }
+        }
+      }
+    });
+    
+    if (!template) {
+      throw new NotFoundException(`Template with ID ${id} not found`);
+    }
+    
+    return {
+      ...template,
+      gbMultipliers: template.gbMultipliers ? JSON.parse(template.gbMultipliers as string) : null,
+      validityModifiers: template.validityModifiers ? JSON.parse(template.validityModifiers as string) : null,
+      fixedPrices: template.fixedPrices ? JSON.parse(template.fixedPrices as string) : null,
+    };
+  } catch (error) {
+    if (error instanceof NotFoundException) {
+      throw error;
+    }
+    this.logger.error(`Error fetching variant template ${id}:`, error);
+    throw new InternalServerErrorException('Failed to fetch variant template');
+  }
+}
+
+// Şablonu güncelleme
+async updateVariantTemplate(id: string, dto: PlanVariantTemplateDto): Promise<any> {
+  try {
+    const existingTemplate = await this.databaseService.prisma.planVariantTemplate.findUnique({
+      where: { id }
+    });
+    
+    if (!existingTemplate) {
+      throw new NotFoundException(`Template with ID ${id} not found`);
+    }
+    
+    const updatedTemplate = await this.databaseService.prisma.planVariantTemplate.update({
+      where: { id },
+      data: {
+        templateName: dto.templateName,
+        description: dto.description,
+        dataVariants: dto.dataVariants,
+        validityVariants: dto.validityVariants,
+        policyType: dto.policyType,
+        priceStrategy: dto.priceStrategy,
+        basePricePerGb: dto.basePricePerGb,
+        gbMultipliers: dto.gbMultipliers ? JSON.stringify(dto.gbMultipliers) : null,
+        validityModifiers: dto.validityModifiers ? JSON.stringify(dto.validityModifiers) : null,
+        fixedPrices: dto.fixedPrices ? JSON.stringify(dto.fixedPrices) : null,
+        discountGroup: dto.discountGroup,
+        inShowCase: dto.inShowCase,
+        planDescription: dto.planDescription,
+      }
+    });
+    
+    return {
+      success: true,
+      templateId: updatedTemplate.id,
+      template: {
+        ...updatedTemplate,
+        gbMultipliers: updatedTemplate.gbMultipliers ? JSON.parse(updatedTemplate.gbMultipliers as string) : null,
+        validityModifiers: updatedTemplate.validityModifiers ? JSON.parse(updatedTemplate.validityModifiers as string) : null,
+        fixedPrices: updatedTemplate.fixedPrices ? JSON.parse(updatedTemplate.fixedPrices as string) : null,
+      }
+    };
+  } catch (error) {
+    if (error instanceof NotFoundException) {
+      throw error;
+    }
+    this.logger.error(`Error updating variant template ${id}:`, error);
+    throw new InternalServerErrorException('Failed to update variant template');
+  }
+}
+
+// Şablonu silme
+async deleteVariantTemplate(id: string): Promise<any> {
+  try {
+    // Önce ilişkileri sil
+    await this.databaseService.prisma.templateProductRelation.deleteMany({
+      where: { templateId: id }
+    });
+    
+    // Sonra şablonu sil
+    await this.databaseService.prisma.planVariantTemplate.delete({
+      where: { id }
+    });
+    
+    return {
+      success: true,
+      message: `Template with ID ${id} and its relations deleted successfully`
+    };
+  } catch (error) {
+    this.logger.error(`Error deleting variant template ${id}:`, error);
+    throw new InternalServerErrorException('Failed to delete variant template');
+  }
+}
+  
 }

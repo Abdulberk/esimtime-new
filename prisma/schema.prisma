@@ -329,6 +329,8 @@ model ProductTemplate {
   mayaProductId     String?
   orders            Order[]
   planType          PlanType?     @relation(fields: [planTypeId], references: [id])
+  productGroupProducts ProductGroupProduct[] 
+   templateRelations TemplateProductRelation[]
 
   @@index([templateName])
   @@index([templateGroup])
@@ -341,6 +343,7 @@ model ProductTemplate {
   @@index([price])
   @@index([planTypeId])
   @@index([inShowCase])
+  
 }
 
 model PlanType {
@@ -581,4 +584,60 @@ model UserNotification {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   user      User     @relation(fields: [userId], references: [id])
+}
+
+model ProductGroup {
+  id          Int                   @id @default(autoincrement())
+  name        String
+  description String?
+  isRegional  Boolean               @default(false)
+  regionCode  String?
+  imageUrl    String?
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  products    ProductGroupProduct[]
+}
+
+model ProductGroupProduct {
+  id        Int          @id @default(autoincrement())
+  groupId   Int
+  productId Int
+  group     ProductGroup @relation(fields: [groupId], references: [id])
+  template  ProductTemplate @relation(fields: [productId], references: [id])
+
+  @@unique([groupId, productId])
+}
+
+model PlanVariantTemplate {
+  id                String       @id @default(cuid())
+  templateName      String
+  description       String?
+  dataVariants      Int[]        // GB değerleri
+  validityVariants  Int[]        // Gün değerleri
+  policyType        String       // "LIMIT", "DAILY", etc.
+  priceStrategy     String       // "PER_GB", "FIXED"
+  basePricePerGb    Float?       // GB başına taban fiyat
+  gbMultipliers     Json?        // GB çarpanları
+  validityModifiers Json?        // Gün modifikatörleri
+  fixedPrices       Json?        // Sabit fiyatlar
+  discountGroup     String?      // İndirim grubu
+  inShowCase        Boolean      @default(true)
+  planDescription   String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  createdBy         Int?         // Oluşturan kullanıcı ID'si
+  
+
+  productRelations  TemplateProductRelation[]
+}
+
+model TemplateProductRelation {
+  id                Int              @id @default(autoincrement())
+  templateId        String
+  productId         Int
+  template          PlanVariantTemplate @relation(fields: [templateId], references: [id])
+  product           ProductTemplate  @relation(fields: [productId], references: [id])
+  createdAt         DateTime         @default(now())
+  
+  @@unique([templateId, productId])
 }

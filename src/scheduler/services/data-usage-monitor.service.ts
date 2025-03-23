@@ -12,7 +12,7 @@ export class DataUsageMonitorService {
     private readonly databaseService: DatabaseService,
   ) {}
 
-  @Cron(CronExpression.EVERY_5_MINUTES)
+  @Cron(CronExpression.EVERY_12_HOURS)
   async scheduleDataUsageChecks() {
     try {
       // Aktif planları bul

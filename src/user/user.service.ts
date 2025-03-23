@@ -465,33 +465,34 @@ export class UserService {
     }
   }
 
-
   async searchUsers(query: string, limitParam: any = 5) {
     try {
-     
-      const limit = typeof limitParam === 'string' 
-        ? parseInt(limitParam, 10) 
-        : Number(limitParam);
-      
-   
-      const safeLimit = (!isNaN(limit) && limit > 0) ? limit : 5;
-      
+      const limit =
+        typeof limitParam === 'string'
+          ? parseInt(limitParam, 10)
+          : Number(limitParam);
+
+      const safeLimit = !isNaN(limit) && limit > 0 ? limit : 5;
+
       if (!query || query.trim().length === 0) {
         return { data: [], meta: { total: 0 } };
       }
-      
+
       const searchTerm = query.trim();
-      
-  
+
       const where: Prisma.UserWhereInput = {
         OR: [
-          { name: { contains: searchTerm, mode: Prisma.QueryMode.insensitive } },
-          { email: { contains: searchTerm, mode: Prisma.QueryMode.insensitive } },
+          {
+            name: { contains: searchTerm, mode: Prisma.QueryMode.insensitive },
+          },
+          {
+            email: { contains: searchTerm, mode: Prisma.QueryMode.insensitive },
+          },
         ],
       };
-      
+
       const total = await this.databaseService.prisma.user.count({ where });
-      
+
       const users = await this.databaseService.prisma.user.findMany({
         where,
         select: {
@@ -510,7 +511,7 @@ export class UserService {
         take: safeLimit,
         orderBy: { name: 'asc' },
       });
-      
+
       return {
         data: users,
         meta: {
@@ -522,7 +523,6 @@ export class UserService {
       throw new InternalServerErrorException('Error searching users');
     }
   }
-
 
   async activateUser(userId: number): Promise<User> {
     const user = await this.databaseService.prisma.user.findUnique({
@@ -787,22 +787,24 @@ export class UserService {
   ): Promise<any> {
     try {
       // First check if the notification exists and belongs to the user
-      const notification = await this.databaseService.prisma.userNotification.findFirst({
-        where: {
-          id: notificationId,
-          userId: userId,
-        },
-      });
+      const notification =
+        await this.databaseService.prisma.userNotification.findFirst({
+          where: {
+            id: notificationId,
+            userId: userId,
+          },
+        });
 
       if (!notification) {
         throw new NotFoundException('Notification not found');
       }
 
       // Update the notification to mark it as read
-      const updatedNotification = await this.databaseService.prisma.userNotification.update({
-        where: { id: notificationId },
-        data: { isRead: true, updatedAt: new Date() },
-      });
+      const updatedNotification =
+        await this.databaseService.prisma.userNotification.update({
+          where: { id: notificationId },
+          data: { isRead: true, updatedAt: new Date() },
+        });
 
       // Send SSE notification to client about the updated notification
       this.sseService.sendNotificationToUser(userId, {
@@ -827,16 +829,17 @@ export class UserService {
   async markAllNotificationsAsRead(userId: number): Promise<any> {
     try {
       // Update all unread notifications for the user
-      const result = await this.databaseService.prisma.userNotification.updateMany({
-        where: {
-          userId: userId,
-          isRead: false,
-        },
-        data: {
-          isRead: true,
-          updatedAt: new Date(),
-        },
-      });
+      const result =
+        await this.databaseService.prisma.userNotification.updateMany({
+          where: {
+            userId: userId,
+            isRead: false,
+          },
+          data: {
+            isRead: true,
+            updatedAt: new Date(),
+          },
+        });
 
       // Send SSE notification to client that all notifications have been read
       if (result.count > 0) {
