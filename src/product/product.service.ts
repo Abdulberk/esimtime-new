@@ -51,6 +51,7 @@ import {
   getPolicyNameById,
 } from './constants/traffic-policies.contants';
 import { ApplyTemplateToCountriesDto, CountrySelectionMode, PlanPriceStrategy, PlanVariantTemplateDto } from './dto/variant-template.dto';
+import { UpdateProductTemplateDto } from './dto/update-product.dto';
 
 const AFRICA_COUNTRIES: string[] = [
   'DZA',
@@ -4125,4 +4126,207 @@ async deleteVariantTemplate(id: string): Promise<any> {
   }
 }
   
+ /**
+   * Admin method to get all product templates with pagination and filtering
+   */
+ async getAdminProductTemplates(options: {
+  page: number;
+  limit: number;
+  sortBy: string;
+  sortDirection: 'asc' | 'desc';
+  search?: string;
+  templateGroup?: TemplateGroup;
+  region?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  inShowCase?: boolean;
+}) {
+  try {
+    const {
+      page,
+      limit,
+      sortBy,
+      sortDirection,
+      search,
+      templateGroup,
+      region,
+      minPrice,
+      maxPrice,
+      inShowCase,
+    } = options;
+
+    // Build where conditions
+    const where: Prisma.ProductTemplateWhereInput = {};
+
+    // Apply search if provided
+    if (search) {
+      where.OR = [
+        { templateName: { contains: search, mode: 'insensitive' } },
+        { slug: { contains: search, mode: 'insensitive' } },
+        { description: { contains: search, mode: 'insensitive' } },
+      ];
+    }
+
+    // Apply other filters
+    if (templateGroup) {
+      where.templateGroup = templateGroup;
+    }
+
+    if (region) {
+      where.region = { equals: region, mode: 'insensitive' };
+    }
+
+    if (minPrice !== undefined || maxPrice !== undefined) {
+      where.price = {};
+      if (minPrice !== undefined) {
+        where.price.gte = minPrice;
+      }
+      if (maxPrice !== undefined) {
+        where.price.lte = maxPrice;
+      }
+    }
+
+    if (inShowCase !== undefined) {
+      where.inShowCase = inShowCase;
+    }
+
+    // Count total before pagination
+    const total = await this.databaseService.prisma.productTemplate.count({
+      where,
+    });
+
+    // Get data with pagination
+    const data = await this.databaseService.prisma.productTemplate.findMany({
+      where,
+      skip: (page - 1) * limit,
+      take: limit,
+      orderBy: { [sortBy]: sortDirection },
+      include: {
+        planType: true,
+      },
+    });
+
+    return {
+      data,
+      meta: {
+        total,
+        page,
+        limit,
+        lastPage: Math.ceil(total / limit) || 1,
+      },
+    };
+  } catch (error) {
+    this.logger.error('Error fetching admin product templates:', error);
+    throw new InternalServerErrorException('Failed to fetch product templates');
+  }
+}
+
+/**
+   * Admin method to get a single product template with detailed information
+   */
+async getAdminProductById(id: number) {
+  try {
+    const product = await this.databaseService.prisma.productTemplate.findUnique({
+      where: { id },
+      include: {
+        planType: true,
+        productGroupProducts: {
+          include: {
+            group: true
+          }
+        }
+      },
+    });
+
+    if (!product) {
+      throw new NotFoundException(`Product template with ID ${id} not found`);
+    }
+
+    return product;
+  } catch (error) {
+    if (error instanceof NotFoundException) {
+      throw error;
+    }
+    this.logger.error(`Error fetching product template with ID ${id}:`, error);
+    throw new InternalServerErrorException('Failed to fetch product template');
+  }
+}
+
+  /**
+   * Admin method to update a product template
+   */
+  async updateProductTemplate(id: number, updateData: UpdateProductTemplateDto) {
+    try {
+   
+      const existingProduct = await this.databaseService.prisma.productTemplate.findUnique({
+        where: { id },
+      });
+
+      if (!existingProduct) {
+        throw new NotFoundException(`Product template with ID ${id} not found`);
+      }
+
+     
+      let slug: string | undefined;
+      if (updateData.templateName) {
+        slug = await this.generateUniqueSlug(updateData.templateName);
+      }
+
+    
+      const updatedProduct = await this.databaseService.prisma.productTemplate.update({
+        where: { id },
+        data: {
+          ...updateData,
+          ...(slug && { slug }),
+        },
+      });
+
+      return updatedProduct;
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        throw error;
+      }
+      this.logger.error(`Error updating product template with ID ${id}:`, error);
+      throw new InternalServerErrorException('Failed to update product template');
+    }
+  }
+
+
+  async deleteProductTemplate(id: number) {
+    try {
+
+      const existingProduct = await this.databaseService.prisma.productTemplate.findUnique({
+        where: { id },
+      });
+
+      if (!existingProduct) {
+        throw new NotFoundException(`Product template with ID ${id} not found`);
+      }
+
+      // Check if there are any orders associated with this product
+      const ordersCount = await this.databaseService.prisma.order.count({
+        where: { productId: id },
+      });
+
+      if (ordersCount > 0) {
+        throw new BadRequestException(
+          `Cannot delete product template with ID ${id} because it has ${ordersCount} associated orders`
+        );
+      }
+
+      // Delete product template
+      await this.databaseService.prisma.productTemplate.delete({
+        where: { id },
+      });
+
+      return { success: true, message: `Product template with ID ${id} deleted successfully` };
+    } catch (error) {
+      if (error instanceof NotFoundException || error instanceof BadRequestException) {
+        throw error;
+      }
+      this.logger.error(`Error deleting product template with ID ${id}:`, error);
+      throw new InternalServerErrorException('Failed to delete product template');
+    }
+  }
+
 }

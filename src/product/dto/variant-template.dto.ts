@@ -1,3 +1,4 @@
+//src/product/dto/variant-template.dto.ts
 import {
   IsString,
   IsNumber,

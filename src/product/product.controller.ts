@@ -38,6 +38,8 @@ import {
 import { CreatePlanVariantsDto } from './dto/create-plan-variants.dto';
 import { CreateMultiPlanDto } from './dto/create-multi-plan.dto';
 import { ApplyTemplateToCountriesDto, PlanVariantTemplateDto } from './dto/variant-template.dto';
+import { UpdateProductTemplateDto } from './dto/update-product.dto';
+import { AdminFilterProductsDto } from './dto/admin-filter-products.dto';
 
 @Controller('product')
 export class ProductController {
@@ -413,5 +415,51 @@ export class ProductController {
   @Roles(Role.ADMIN)
   async deleteVariantTemplate(@Param('id') id: string) {
     return this.productService.deleteVariantTemplate(id);
+  }
+
+  @Get('admin/templates')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async getAdminProductTemplates(
+    @Query() filterDto: AdminFilterProductsDto,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
+    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number,
+    @Query('sortBy') sortBy: string = 'createdAt',
+    @Query('sortDirection') sortDirection: 'asc' | 'desc' = 'desc',
+  ) {
+    return this.productService.getAdminProductTemplates({
+      ...filterDto,
+      page,
+      limit,
+      sortBy,
+      sortDirection,
+    });
+  }
+
+  // Get single product template details for admin
+  @Get('admin/templates/:id')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async getAdminProductById(@Param('id', ParseIntPipe) id: number) {
+    return this.productService.getAdminProductById(id);
+  }
+
+  // Update an existing product template
+  @Patch('admin/templates/:id')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async updateProductTemplate(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() updateDto: UpdateProductTemplateDto,
+  ) {
+    return this.productService.updateProductTemplate(id, updateDto);
+  }
+
+  // Delete a product template
+  @Delete('admin/templates/:id')
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.ADMIN)
+  async deleteProductTemplate(@Param('id', ParseIntPipe) id: number) {
+    return this.productService.deleteProductTemplate(id);
   }
 }
